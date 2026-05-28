@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dhawalhost/leapmailr/service"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -27,14 +28,14 @@ func CSRFProtection() gin.HandlerFunc {
 			return
 		}
 
-		// Extract and parse user ID
-		parsedUserID, err := extractUserID(c)
+		// Extract and parse user ID from cookie-based authentication.
+		parsedUserID, err := extractAuthenticatedUserID(c)
 		if err != nil {
 			abortWithCSRFError(c, err.Error())
 			return
 		}
 
-		// No user ID means public endpoint - skip validation
+		// No user ID means there is no authenticated browser session to protect.
 		if parsedUserID == uuid.Nil {
 			c.Next()
 			return
@@ -62,8 +63,14 @@ func shouldSkipCSRF(c *gin.Context) bool {
 		return true
 	}
 
-	// Skip for non-browser authentication methods
-	return isNonBrowserAuth(c)
+	// Skip for API clients that authenticate without browser cookies.
+	if isNonBrowserAuth(c) {
+		return true
+	}
+
+	// Enforce CSRF only for cookie-backed browser sessions.
+	_, err := c.Cookie("access_token")
+	return err != nil
 }
 
 // isSafeMethod checks if the HTTP method is safe (doesn't modify state)
@@ -91,45 +98,32 @@ func isPublicEndpoint(path string) bool {
 
 // isNonBrowserAuth checks if the request uses non-browser authentication (API keys, SDK)
 func isNonBrowserAuth(c *gin.Context) bool {
-	authMethod, authMethodExists := c.Get("auth_method")
-	if !authMethodExists {
-		return false
-	}
-
-	method := authMethod.(string)
-
-	// API keys and SDK authentication don't need CSRF protection
-	if method == "api_key" || method == "api_key_pair_full" || method == "public_key_only" {
+	// API keys and SDK authentication don't need CSRF protection.
+	if c.GetHeader("X-API-Key") != "" || c.GetHeader("X-Public-Key") != "" || c.GetHeader("X-Private-Key") != "" {
 		return true
 	}
 
-	// JWT via Authorization header (not cookies) doesn't need CSRF protection
-	if method == "jwt" && c.GetHeader("Authorization") != "" {
+	// JWT via Authorization header (not cookies) doesn't need CSRF protection.
+	if c.GetHeader("Authorization") != "" {
 		return true
 	}
 
 	return false
 }
 
-// extractUserID extracts and parses the user ID from the request context
-func extractUserID(c *gin.Context) (uuid.UUID, error) {
-	userIDValue, exists := c.Get("userID")
-	if !exists {
-		// No user ID means public endpoint - return nil UUID
+// extractAuthenticatedUserID validates the cookie-backed JWT and returns the user ID.
+func extractAuthenticatedUserID(c *gin.Context) (uuid.UUID, error) {
+	accessToken, err := c.Cookie("access_token")
+	if err != nil || accessToken == "" {
 		return uuid.Nil, nil
 	}
 
-	userID, ok := userIDValue.(string)
-	if !ok {
-		return uuid.Nil, &csrfError{message: "Invalid user ID format"}
-	}
-
-	parsedUserID, err := uuid.Parse(userID)
+	user, err := service.NewAuthService().ValidateJWT(accessToken)
 	if err != nil {
-		return uuid.Nil, &csrfError{message: "Invalid user ID"}
+		return uuid.Nil, &csrfError{message: "Invalid or expired session"}
 	}
 
-	return parsedUserID, nil
+	return user.ID, nil
 }
 
 // csrfError represents a CSRF validation error

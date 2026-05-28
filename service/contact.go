@@ -10,6 +10,7 @@ import (
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // CreateContact creates a new contact or updates existing one
@@ -131,27 +132,32 @@ func GetContact(contactID uuid.UUID, userID uuid.UUID) (*models.ContactResponse,
 	return toContactResponse(&contact), nil
 }
 
-// ListContacts retrieves all contacts for a user with optional filters
-func ListContacts(userID uuid.UUID, search string, tags []string, subscribed *bool, limit, offset int) ([]models.ContactResponse, int64, error) {
-	query := database.DB.Where("user_id = ?", userID)
-
-	// Apply search filter
+func applyContactFilters(query *gorm.DB, search, source string, tags []string, subscribed *bool) *gorm.DB {
 	if search != "" {
 		searchPattern := "%" + search + "%"
 		query = query.Where("email ILIKE ? OR name ILIKE ? OR company ILIKE ?", searchPattern, searchPattern, searchPattern)
 	}
 
-	// Apply subscription filter
+	if source != "" {
+		query = query.Where("source = ?", source)
+	}
+
 	if subscribed != nil {
 		query = query.Where("is_subscribed = ?", *subscribed)
 	}
 
-	// Apply tags filter
 	if len(tags) > 0 {
 		for _, tag := range tags {
 			query = query.Where("tags::jsonb @> ?", fmt.Sprintf(`["%s"]`, tag))
 		}
 	}
+
+	return query
+}
+
+// ListContacts retrieves all contacts for a user with optional filters
+func ListContacts(userID uuid.UUID, search, source string, tags []string, subscribed *bool, limit, offset int) ([]models.ContactResponse, int64, error) {
+	query := applyContactFilters(database.DB.Where("user_id = ?", userID), search, source, tags, subscribed)
 
 	// Get total count
 	var total int64
@@ -287,14 +293,19 @@ func GetContactStats(userID uuid.UUID) (map[string]interface{}, error) {
 	var thisMonth int64
 	database.DB.Model(&models.Contact{}).Where("user_id = ? AND created_at >= ?", userID, startOfMonth).Count(&thisMonth)
 	stats["new_this_month"] = thisMonth
+	stats["total_contacts"] = total
+	stats["total_subscribed"] = subscribed
+	stats["total_unsubscribed"] = total - subscribed
+	stats["recent_contacts"] = thisMonth
 
 	return stats, nil
 }
 
 // ExportContacts exports contacts to CSV format
-func ExportContacts(userID uuid.UUID) ([][]string, error) {
+func ExportContacts(userID uuid.UUID, search, source string, tags []string, subscribed *bool) ([][]string, error) {
 	var contacts []models.Contact
-	if err := database.DB.Where("user_id = ?", userID).Order("email").Find(&contacts).Error; err != nil {
+	query := applyContactFilters(database.DB.Where("user_id = ?", userID), search, source, tags, subscribed)
+	if err := query.Order("email").Find(&contacts).Error; err != nil {
 		return nil, err
 	}
 

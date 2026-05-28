@@ -1,0 +1,88 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: leapmailr-postgres-local
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-leapmailr}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-leapmailr123}
+      POSTGRES_DB: ${DB_NAME:-leapmailr}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-leapmailr}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: leapmailr-backend:local
+    container_name: leapmailr-backend-local
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      ENV_MODE: development
+      BASE_URL: http://localhost:8080
+      COMPANY_NAME: LeapMailr
+      DEFAULT_SENDER_MAIL: noreply@leapmailr.com
+      CONTACT_MAIL: contact@leapmailr.com
+      LOGO_URL: https://leapmailr.com/logo.png
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-leapmailr}
+      DB_PASSWORD: ${DB_PASSWORD:-leapmailr123}
+      DB_NAME: ${DB_NAME:-leapmailr}
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-key}
+      JWT_EXPIRATION_HOURS: 24
+      JWT_REFRESH_DAYS: 30
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-+3xZOzCy/7FlxrhK3ww7XUykXe1Q6P/4xr8uwefaUdE=}
+      RATE_LIMIT: 100
+      NR_LICENSE_KEY: ${NR_LICENSE_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ../leapmailr-ui
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    image: leapmailr-frontend:local
+    container_name: leapmailr-frontend-local
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  postgres_data:
+    driver: local

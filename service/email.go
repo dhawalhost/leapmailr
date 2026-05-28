@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -789,7 +790,7 @@ func composeMessage(template models.Template, service models.EmailService, log m
 			message.WriteString(fmt.Sprintf("Content-Type: %s\r\n", attachment.ContentType))
 			message.WriteString(fmt.Sprintf("Content-Disposition: attachment; filename=\"%s\"\r\n", attachment.Filename))
 			message.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
-			// TODO: Implement base64 encoding of attachment content
+			message.WriteString(formatBase64Attachment(attachment.Content))
 			message.WriteString("\r\n")
 		}
 
@@ -806,6 +807,22 @@ func composeMessage(template models.Template, service models.EmailService, log m
 	}
 
 	return message.String()
+}
+
+func formatBase64Attachment(content []byte) string {
+	encoded := base64.StdEncoding.EncodeToString(content)
+	if encoded == "" {
+		return ""
+	}
+
+	var builder strings.Builder
+	for len(encoded) > 76 {
+		builder.WriteString(encoded[:76])
+		builder.WriteString("\r\n")
+		encoded = encoded[76:]
+	}
+	builder.WriteString(encoded)
+	return builder.String()
 }
 
 // GetEmailHistory retrieves email history for a user

@@ -24,18 +24,14 @@ FROM alpine:latest
 
 # Install runtime dependencies and create non-root user
 RUN apk --no-cache add ca-certificates tzdata && \
-    addgroup -g 1000 leapmailr && \
-    adduser -D -u 1000 -G leapmailr leapmailr
+  addgroup -g 1000 leapmailr && \
+  adduser -D -u 1000 -G leapmailr leapmailr
 
 # Set working directory
 WORKDIR /app
 
 # Copy binary from builder
 COPY --from=builder /app/leapmailr .
-
-# Copy necessary files
-COPY --from=builder /app/templates ./templates
-COPY --from=builder /app/static ./static
 
 # Change ownership
 RUN chown -R leapmailr:leapmailr /app

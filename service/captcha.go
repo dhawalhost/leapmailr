@@ -9,6 +9,7 @@ import (
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
+	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -25,12 +26,16 @@ func NewCaptchaService() *CaptchaService {
 }
 
 func (s *CaptchaService) CreateCaptchaConfig(req models.CreateCaptchaConfigRequest, userID uuid.UUID) (*models.CaptchaConfigResponse, error) {
-	// TODO: Encrypt secret key
+	encryptedSecret, err := encryptCaptchaSecret(req.SecretKey)
+	if err != nil {
+		return nil, err
+	}
+
 	newConfig := models.CaptchaConfig{
 		UserID:    &userID,
 		Provider:  req.Provider,
 		SiteKey:   req.SiteKey,
-		SecretKey: req.SecretKey, // This should be encrypted
+		SecretKey: encryptedSecret,
 		Domains:   pq.StringArray(req.Domains),
 	}
 	if req.IsActive != nil {
@@ -100,8 +105,11 @@ func (s *CaptchaService) UpdateCaptchaConfig(configID, userID uuid.UUID, req mod
 		config.SiteKey = req.SiteKey
 	}
 	if req.SecretKey != "" {
-		// TODO: Encrypt secret key
-		config.SecretKey = req.SecretKey
+		encryptedSecret, err := encryptCaptchaSecret(req.SecretKey)
+		if err != nil {
+			return nil, err
+		}
+		config.SecretKey = encryptedSecret
 	}
 	if req.Domains != nil {
 		config.Domains = pq.StringArray(req.Domains)
@@ -159,8 +167,10 @@ func (s *CaptchaService) VerifyCaptcha(token string, configID uuid.UUID) (bool, 
 		return false, fmt.Errorf("active captcha config not found: %w", err)
 	}
 
-	// TODO: Decrypt secret key
-	secretKey := config.SecretKey
+	secretKey, err := decryptCaptchaSecret(config.SecretKey)
+	if err != nil {
+		return false, err
+	}
 
 	switch config.Provider {
 	case models.ReCaptchaV2:
@@ -202,4 +212,33 @@ func (s *CaptchaService) verifyHCaptcha(token, secretKey string) (bool, error) {
 	}
 
 	return result.Success, nil
+}
+
+func encryptCaptchaSecret(secret string) (string, error) {
+	encryption, err := utils.NewEncryptionService()
+	if err != nil {
+		return "", fmt.Errorf("failed to initialize encryption service: %w", err)
+	}
+
+	encryptedSecret, err := encryption.Encrypt(secret)
+	if err != nil {
+		return "", fmt.Errorf("failed to encrypt captcha secret: %w", err)
+	}
+
+	return encryptedSecret, nil
+}
+
+func decryptCaptchaSecret(secret string) (string, error) {
+	encryption, err := utils.NewEncryptionService()
+	if err != nil {
+		return "", fmt.Errorf("failed to initialize encryption service: %w", err)
+	}
+
+	decryptedSecret, err := encryption.Decrypt(secret)
+	if err == nil {
+		return decryptedSecret, nil
+	}
+
+	// Allow legacy plaintext records to keep working until they are rotated.
+	return secret, nil
 }

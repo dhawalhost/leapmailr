@@ -1,14 +1,14 @@
 # Makefile for LeapMailR
 # Simplifies common development tasks
 
-.PHONY: help setup build run test clean docker-up docker-down deploy-staging deploy-prod
+.PHONY: help setup build run test clean docker-up docker-down docker-logs docker-restart docker-clean deploy-staging deploy-prod
 
 # Default target
 .DEFAULT_GOAL := help
 
 # Variables
 APP_NAME := leapmailr
-DOCKER_COMPOSE := docker-compose -f docker-compose/docker-compose.yml
+DOCKER_COMPOSE := docker compose -f docker-compose.local.yml
 GO_FILES := $(shell find . -name '*.go' -type f)
 VERSION := $(shell git describe --tags --always --dirty)
 BUILD_TIME := $(shell date -u '+%Y-%m-%d_%H:%M:%S')
@@ -181,10 +181,10 @@ docker-build:
 	@echo "Building Docker images..."
 	@docker build -t $(APP_NAME):latest -t $(APP_NAME):$(VERSION) .
 
-## docker-up: Start all services with Docker Compose
+## docker-up: Build and start the local full-stack Docker environment
 docker-up:
 	@echo "Starting Docker services..."
-	@$(DOCKER_COMPOSE) up -d
+	@$(DOCKER_COMPOSE) up -d --build
 	@echo "Services started!"
 	@echo "Backend: http://localhost:8080"
 	@echo "Frontend: http://localhost:3000"

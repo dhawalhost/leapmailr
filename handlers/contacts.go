@@ -63,6 +63,8 @@ func ListContactsHandler(c *gin.Context) {
 		search = sanitized
 	}
 
+	source := c.Query("source")
+
 	// Validate and parse tags
 	tags, err := utils.ValidateTagsList(c.Query("tags"))
 	if err != nil {
@@ -88,7 +90,7 @@ func ListContactsHandler(c *gin.Context) {
 		return
 	}
 
-	contacts, total, err := service.ListContacts(user.ID, search, tags, subscribed, limit, offset)
+	contacts, total, err := service.ListContacts(user.ID, search, source, tags, subscribed, limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -182,8 +184,26 @@ func GetContactStatsHandler(c *gin.Context) {
 // ExportContactsHandler exports contacts as CSV
 func ExportContactsHandler(c *gin.Context) {
 	user := c.MustGet("user").(models.User)
+	search := c.Query("search")
+	source := c.Query("source")
 
-	csvData, err := service.ExportContacts(user.ID)
+	tags, err := utils.ValidateTagsList(c.Query("tags"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var subscribed *bool
+	if subscribedStr := c.Query("subscribed"); subscribedStr != "" {
+		val, err := utils.ValidateBooleanParam(subscribedStr, "subscribed")
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		subscribed = &val
+	}
+
+	csvData, err := service.ExportContacts(user.ID, search, source, tags, subscribed)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
