@@ -141,7 +141,7 @@ spec:
                 {{- range $k := list "CLIENT_ID" "CLIENT_SECRET" "TOKEN" }}
                 - name: RCLONE_CONFIG_DRIVE_{{ $k }}
                   valueFrom:
-                    secretKeyRef: {name: {{ $.Values.postgres.backup.offsite.secret }}, key: {{ $k }}}
+                    secretKeyRef: {name: {{ $.Values.postgres.backup.offsite.vaultEntry }}, key: {{ $k }}}
                 {{- end }}
               securityContext:
                 allowPrivilegeEscalation: false

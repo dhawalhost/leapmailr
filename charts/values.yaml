@@ -155,4 +155,4 @@ postgres:
       keepDays: 30
       # Keys CLIENT_ID, CLIENT_SECRET and TOKEN, loaded into Vault with:
       # scripts/vault-load.py backup
-      secret: leapmailr-backup
+      vaultEntry: leapmailr-backup
