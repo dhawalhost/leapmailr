@@ -4,14 +4,17 @@
 Run on your own machine:
 
     python3 scripts/vault-load.py           everything the app needs
-    python3 scripts/vault-load.py backup    Cloudflare R2 keys for off-server backups
+    python3 scripts/vault-load.py backup    Google Drive sign-in for off-server backups
 
 It asks for a Vault token that may manage policies and sign-in roles. Secrets are
 never printed or written to disk. Safe to run again: keys already in Vault are
 kept, because a new ENCRYPTION_KEY would make saved provider passwords unreadable.
 """
 import base64
+import datetime
 import getpass
+import hashlib
+import http.server
 import json
 import os
 import secrets
@@ -19,10 +22,15 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 
 ADDR = os.environ.get("VAULT_ADDR", "https://vault.dhawalhost.com").rstrip("/")
 GITHUB_USER = os.environ.get("GITHUB_USER", "dhawalhost")
 APP = "leapmailr"
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+# Lets the job see only the files it created, not the rest of the Drive.
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 
 
 def call(token, method, path, body=None, ok=()):
@@ -80,19 +88,68 @@ def mail_url(token):
     return getpass.getpass("smtp://user:password@host:587 for account emails (hidden, empty to skip): ").strip()
 
 
+def google_sign_in(client_id, client_secret):
+    """Opens Google's sign-in page and waits for it to send the browser back here."""
+    result = {}
+    state = secrets.token_urlsafe(24)
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+
+    class Callback(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+            ours = query.get("state") == state
+            if ours:
+                result.update(query)
+            self.send_response(200 if ours else 404)
+            self.end_headers()
+            self.wfile.write(b"You can close this tab and go back to the terminal." if ours else b"")
+
+        def log_message(self, *args):
+            pass  # the address holds the sign-in code
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Callback)
+    redirect = f"http://127.0.0.1:{server.server_port}"
+    url = GOOGLE_AUTH + "?" + urllib.parse.urlencode({
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": DRIVE_SCOPE,
+        "access_type": "offline", "prompt": "consent", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"})
+    print(f"\nSign in with the Google account whose Drive will hold the backups. If no page opens, visit:\n{url}\n")
+    webbrowser.open(url)
+    while not result:
+        server.handle_request()
+    server.server_close()
+    if "code" not in result:
+        sys.exit(f"Google did not allow it: {result.get('error', 'no code returned')}")
+
+    form = urllib.parse.urlencode({
+        "client_id": client_id, "client_secret": client_secret, "code": result["code"], "redirect_uri": redirect,
+        "code_verifier": verifier, "grant_type": "authorization_code"}).encode()
+    try:
+        with urllib.request.urlopen(GOOGLE_TOKEN, data=form, timeout=30) as response:
+            answer = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        sys.exit(f"Google refused the sign-in: HTTP {error.code}. Check the client ID and secret.")
+    if DRIVE_SCOPE not in answer.get("scope", "").split():
+        sys.exit("Drive access was not ticked on Google's page. Run this again and allow it.")
+    if not answer.get("refresh_token"):
+        sys.exit("Google gave no lasting sign-in. Run this again.")
+    expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=int(answer["expires_in"]))
+    return {"access_token": answer["access_token"], "token_type": "Bearer",
+            "refresh_token": answer["refresh_token"], "expiry": expiry.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
 def backup_keys(token):
-    """An R2 token that can only read and write the backup bucket."""
-    print("From Cloudflare: R2 > Manage API tokens > Create (Object Read & Write, bucket leapmailr-backup only).")
-    endpoint = input("S3 endpoint (https://....r2.cloudflarestorage.com): ").strip().rstrip("/")
-    if not (endpoint.startswith("https://") and endpoint.endswith(".r2.cloudflarestorage.com")):
-        sys.exit("That is not an R2 endpoint. Leave out the bucket name.")
-    key = getpass.getpass("Access Key ID (hidden): ").strip()
-    secret = getpass.getpass("Secret Access Key (hidden): ").strip()
-    if len(key) != 32 or len(secret) != 64:
-        sys.exit("Those don't look right: the key ID has 32 characters and the secret has 64.")
+    """A Google sign-in that lets the nightly job add files to Drive."""
+    call(token, "GET", "auth/token/lookup-self")  # stop here if the Vault token is wrong
+    client_id = input("Google client ID (ends in .apps.googleusercontent.com): ").strip()
+    if not client_id.endswith(".apps.googleusercontent.com"):
+        sys.exit("That is not a Google client ID.")
+    client_secret = getpass.getpass("Google client secret (hidden): ").strip()
+    drive = google_sign_in(client_id, client_secret)
     call(token, "POST", f"secret/data/{APP}/leapmailr-backup",
-         {"data": {"ENDPOINT": endpoint, "ACCESS_KEY_ID": key, "SECRET_ACCESS_KEY": secret}})
-    print("Done. The backup keys are in Vault.")
+         {"data": {"CLIENT_ID": client_id, "CLIENT_SECRET": client_secret, "TOKEN": json.dumps(drive)}})
+    print("Done. The backup sign-in is in Vault.")
 
 
 def main():

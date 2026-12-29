@@ -25,7 +25,7 @@ helm upgrade --install leapmailr ./charts -n leapmailr \
 - `externalSecrets` copies `leapmailr-backend-secrets` and `ghcr` from Vault. Load them with `scripts/vault-load.py` before the first deploy.
 - `postgres` runs PostgreSQL with its data in the `leapmailr-db` volume, which stays if the chart is removed.
 - A dump is taken every night into the `backups` folder of that volume, and the last 14 are kept. To restore one, stop the backend, then run `pg_restore --clean --if-exists -d leapmailr FILE`. 
-- The same job copies the dumps to the `leapmailr-backup` bucket in Cloudflare R2 and keeps them for 30 days. Load its keys with `scripts/vault-load.py backup`, or set `postgres.backup.offsite.enabled=false`.
+- The same job copies the dumps to a "LeapMailr backups" folder in Google Drive and keeps them for 30 days. Sign in to Google once with `scripts/vault-load.py backup`, or set `postgres.backup.offsite.enabled=false`.
 - The dumps don't contain `ENCRYPTION_KEY`. Without it, saved provider passwords in a restored database can't be read, so keep a copy of the key outside the server.
 
 ## Values model

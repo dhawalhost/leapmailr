@@ -143,7 +143,7 @@ postgres:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
-  # A nightly dump, kept on the same disk and copied to Cloudflare R2.
+  # A nightly dump, kept on the same disk and copied to Google Drive.
   backup:
     enabled: true
     schedule: "30 20 * * *"   # UTC
@@ -151,8 +151,8 @@ postgres:
     offsite:
       enabled: true
       image: rclone/rclone:1.71.0
-      bucket: leapmailr-backup
+      folder: LeapMailr backups   # in the My Drive of the account that signed in
       keepDays: 30
-      # Keys ENDPOINT, ACCESS_KEY_ID and SECRET_ACCESS_KEY, loaded into Vault
-      # with: scripts/vault-load.py backup
+      # Keys CLIENT_ID, CLIENT_SECRET and TOKEN, loaded into Vault with:
+      # scripts/vault-load.py backup
       secret: leapmailr-backup

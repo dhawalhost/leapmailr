@@ -120,24 +120,24 @@ spec:
           initContainers:
             {{- include "leapmailr.dump" (dict "pg" . "user" $user "db" $db) | nindent 12 }}
           containers:
-            # Copies any dump that isn't in the bucket yet, so a failed night
-            # catches up. Old ones are deleted only after the copy worked.
+            # Copies any dump that isn't in the folder yet, so a failed night
+            # catches up. Old ones are deleted only after the copy worked, and
+            # stay in the Drive trash for a while.
             - name: offsite
               image: {{ .backup.offsite.image }}
               command: [sh, -ec]
               args:
                 - |
-                  rclone copy /backups "r2:$BUCKET" --include 'leapmailr-*.dump' --checksum -v
-                  rclone check /backups "r2:$BUCKET" --include 'leapmailr-*.dump' --one-way
-                  rclone delete "r2:$BUCKET" --include 'leapmailr-*.dump' --min-age {{ .backup.offsite.keepDays }}d -v
+                  rclone copy /backups "drive:$FOLDER" --include 'leapmailr-*.dump' --checksum -v
+                  rclone check /backups "drive:$FOLDER" --include 'leapmailr-*.dump' --one-way
+                  rclone delete "drive:$FOLDER" --include 'leapmailr-*.dump' --min-age {{ .backup.offsite.keepDays }}d -v
               env:
-                - {name: BUCKET, value: {{ .backup.offsite.bucket | quote }}}
-                - {name: RCLONE_CONFIG_R2_TYPE, value: s3}
-                - {name: RCLONE_CONFIG_R2_PROVIDER, value: Cloudflare}
-                - {name: RCLONE_CONFIG_R2_REGION, value: auto}
-                - {name: RCLONE_CONFIG_R2_NO_CHECK_BUCKET, value: "true"}
-                {{- range $k := list "ENDPOINT" "ACCESS_KEY_ID" "SECRET_ACCESS_KEY" }}
-                - name: RCLONE_CONFIG_R2_{{ $k }}
+                - {name: FOLDER, value: {{ .backup.offsite.folder | quote }}}
+                - {name: RCLONE_CONFIG_DRIVE_TYPE, value: drive}
+                # Only files this job created, never the rest of the Drive.
+                - {name: RCLONE_CONFIG_DRIVE_SCOPE, value: drive.file}
+                {{- range $k := list "CLIENT_ID" "CLIENT_SECRET" "TOKEN" }}
+                - name: RCLONE_CONFIG_DRIVE_{{ $k }}
                   valueFrom:
                     secretKeyRef: {name: {{ $.Values.postgres.backup.offsite.secret }}, key: {{ $k }}}
                 {{- end }}
