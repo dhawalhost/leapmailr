@@ -10,22 +10,73 @@ import (
 	"gorm.io/gorm"
 )
 
-// CreateAutoReply creates a new auto-reply configuration
-func CreateAutoReply(config *models.AutoReplyConfig) error {
-	if config.UserID == uuid.Nil {
-		return errors.New("user_id is required")
-	}
-	if config.Name == "" {
-		return errors.New("name is required")
-	}
-	if config.Subject == "" {
-		return errors.New("subject is required")
-	}
-	if config.Body == "" {
-		return errors.New("body is required")
-	}
+// AutoReplyInput holds the fields a customer may set. Fields left out of an
+// update keep their value. An empty EmailServiceID means the default service.
+type AutoReplyInput struct {
+	EmailServiceID   *string `json:"email_service_id"`
+	Name             *string `json:"name"`
+	Subject          *string `json:"subject"`
+	Body             *string `json:"body"`
+	FromEmail        *string `json:"from_email"`
+	FromName         *string `json:"from_name"`
+	ReplyTo          *string `json:"reply_to"`
+	IsActive         *bool   `json:"is_active"`
+	TriggerOnForm    *bool   `json:"trigger_on_form"`
+	TriggerOnAPI     *bool   `json:"trigger_on_api"`
+	IncludeVariables *bool   `json:"include_variables"`
+	DelaySeconds     *int    `json:"delay_seconds"`
+}
 
-	return database.DB.Create(config).Error
+func setIf[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+func (in AutoReplyInput) apply(c *models.AutoReplyConfig) error {
+	setIf(&c.Name, in.Name)
+	setIf(&c.Subject, in.Subject)
+	setIf(&c.Body, in.Body)
+	setIf(&c.FromEmail, in.FromEmail)
+	setIf(&c.FromName, in.FromName)
+	setIf(&c.ReplyTo, in.ReplyTo)
+	setIf(&c.IsActive, in.IsActive)
+	setIf(&c.TriggerOnForm, in.TriggerOnForm)
+	setIf(&c.TriggerOnAPI, in.TriggerOnAPI)
+	setIf(&c.IncludeVariables, in.IncludeVariables)
+	setIf(&c.DelaySeconds, in.DelaySeconds)
+	if c.Name == "" || c.Subject == "" || c.Body == "" {
+		return invalid("name, subject and body are required")
+	}
+	if c.DelaySeconds < 0 {
+		return invalid("delay_seconds can't be negative")
+	}
+	if in.EmailServiceID == nil {
+		return nil
+	}
+	id := uuid.Nil
+	if *in.EmailServiceID != "" {
+		var err error
+		if id, err = uuid.Parse(*in.EmailServiceID); err != nil {
+			return invalid("email_service_id is not a valid ID")
+		}
+	}
+	if id != uuid.Nil && id != c.EmailServiceID {
+		if _, err := NewEmailService().sendingService(&id, nil, c.UserID); err != nil {
+			return err
+		}
+	}
+	c.EmailServiceID = id
+	return nil
+}
+
+// CreateAutoReply creates a new auto-reply configuration
+func CreateAutoReply(userID uuid.UUID, in AutoReplyInput) (*models.AutoReplyConfig, error) {
+	config := &models.AutoReplyConfig{UserID: userID, IsActive: true, TriggerOnForm: true, IncludeVariables: true}
+	if err := in.apply(config); err != nil {
+		return nil, err
+	}
+	return config, database.DB.Create(config).Error
 }
 
 // GetAutoReply retrieves a single auto-reply configuration by ID
@@ -45,19 +96,19 @@ func ListAutoReplies(userID uuid.UUID) ([]models.AutoReplyConfig, error) {
 	return configs, err
 }
 
-// UpdateAutoReply updates an existing auto-reply configuration
-func UpdateAutoReply(id uuid.UUID, userID uuid.UUID, updates map[string]interface{}) error {
-	result := database.DB.Model(&models.AutoReplyConfig{}).
-		Where("id = ? AND user_id = ?", id, userID).
-		Updates(updates)
-
-	if result.Error != nil {
-		return result.Error
+// UpdateAutoReply changes the given fields of an auto-reply
+func UpdateAutoReply(id, userID uuid.UUID, in AutoReplyInput) error {
+	config, err := GetAutoReply(id, userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
 	}
-	if result.RowsAffected == 0 {
-		return errors.New("auto-reply not found")
+	if err != nil {
+		return err
 	}
-	return nil
+	if err := in.apply(config); err != nil {
+		return err
+	}
+	return database.DB.Model(config).Select("*").Omit("id", "user_id", "created_at").Updates(config).Error
 }
 
 // DeleteAutoReply deletes an auto-reply configuration
@@ -67,7 +118,7 @@ func DeleteAutoReply(id uuid.UUID, userID uuid.UUID) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("auto-reply not found")
+		return ErrNotFound
 	}
 	return nil
 }

@@ -683,6 +683,33 @@ func TestTenantsAreIsolated(t *testing.T) {
 	a.do(t, 200, "GET", "/api/v1/templates?order_by=name+desc", nil)
 }
 
+func TestAutoRepliesStayInTheirAccount(t *testing.T) {
+	a, b := newAccount(t), newAccount(t)
+	a.service(t, good.port, nil)
+	theirs := b.service(t, good.port, nil)["id"].(string)
+
+	// The dashboard sends an empty service when none is picked.
+	form := M{"name": "r", "email_service_id": "", "subject": "Hi", "body": "<p>Hi</p>", "delay_seconds": 0}
+	id := a.do(t, 201, "POST", "/api/v1/autoreplies", form)["id"].(string)
+	path := "/api/v1/autoreplies/" + id
+	a.do(t, 200, "PUT", path, form)
+	a.do(t, 200, "PUT", path, M{"is_active": false})
+	if r := a.do(t, 200, "GET", path, nil); r["is_active"] != false || r["subject"] != "Hi" {
+		t.Fatalf("partial update went wrong: %v", r)
+	}
+
+	for _, key := range []string{"user_id", "UserID", "USER_ID"} {
+		a.do(t, 200, "PUT", path, M{key: b.id, "name": "moved"})
+		if n := count(t, "SELECT count(*) FROM auto_reply_configs WHERE user_id=$1", b.id); n != 0 {
+			t.Fatalf("%s moved an auto-reply into another account", key)
+		}
+	}
+	a.do(t, 400, "PUT", path, M{"email_service_id": theirs})
+	a.do(t, 400, "POST", "/api/v1/autoreplies", M{"name": "r", "subject": "Hi", "body": "Hi", "email_service_id": theirs})
+	a.do(t, 400, "PUT", path, M{"subject": ""})
+	b.do(t, 404, "PUT", path, M{"name": "x"})
+}
+
 func TestWebhooksNeedTheServiceToken(t *testing.T) {
 	a, b := newAccount(t), newAccount(t)
 	a.service(t, good.port, nil)

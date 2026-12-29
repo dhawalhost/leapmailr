@@ -13,19 +13,19 @@ import (
 func CreateAutoReplyHandler(c *gin.Context) {
 	user := currentUser(c)
 
-	req := models.AutoReplyConfig{IsActive: true, TriggerOnForm: true, IncludeVariables: true}
+	var req service.AutoReplyInput
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	req.UserID = user.ID
-	if err := service.CreateAutoReply(&req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	config, err := service.CreateAutoReply(user.ID, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusCreated, req)
+	c.JSON(http.StatusCreated, config)
 }
 
 // GetAutoReplyHandler retrieves a single auto-reply configuration
@@ -71,18 +71,14 @@ func UpdateAutoReplyHandler(c *gin.Context) {
 		return
 	}
 
-	var updates map[string]interface{}
+	var updates service.AutoReplyInput
 	if err := c.ShouldBindJSON(&updates); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Prevent updating user_id
-	delete(updates, "user_id")
-	delete(updates, "id")
-
 	if err := service.UpdateAutoReply(id, user.ID, updates); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -99,7 +95,7 @@ func DeleteAutoReplyHandler(c *gin.Context) {
 	}
 
 	if err := service.DeleteAutoReply(id, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -167,7 +163,7 @@ func TestAutoReplyHandler(c *gin.Context) {
 
 	// Send test auto-reply
 	if err := service.SendAutoReply(config, req.TestEmail, req.Variables); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
