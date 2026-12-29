@@ -20,6 +20,12 @@ helm upgrade --install leapmailr ./charts -n leapmailr \
   --set 'global.imagePullSecrets[0].name=ghcr'
 ```
 
+## Secrets, database and backups
+
+- `externalSecrets` copies `leapmailr-backend-secrets` and `ghcr` from Vault. Load them with `scripts/vault-load.py` before the first deploy.
+- `postgres` runs PostgreSQL with its data in the `leapmailr-db` volume, which stays if the chart is removed.
+- A dump is taken every night into the `backups` folder of that volume, and the last 14 are kept. To restore one, stop the backend, then run `pg_restore --clean --if-exists -d leapmailr FILE`. The dumps share a disk with the database, so copy them elsewhere too.
+
 ## Values model
 
 - `workloads.<name>` defines one component.

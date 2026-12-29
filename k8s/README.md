@@ -1,5 +1,12 @@
 # Kubernetes manifests (optional)
 
+**Deploying with Argo CD?** You don't need these files. The chart in `charts/` copies its secrets from Vault and runs its own database:
+
+1. Load the secrets once: `python3 scripts/vault-load.py`
+2. Add `argocd/application.yaml` to Argo CD.
+
+The manifests below are for a cluster without Vault. Set `externalSecrets.enabled=false`, `postgres.enabled=false` and your own `DB_HOST` in the chart's values.
+
 These manifests are optional helpers if you are managing configuration alongside this repo.
 
 ## Backend
