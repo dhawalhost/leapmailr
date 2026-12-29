@@ -118,7 +118,7 @@ spec:
               
               # Upload to S3
               aws s3 cp /backups/leapmailr_backup_*.sql \
-                s3://leapmailr-backups/ --recursive
+                s3://leapmailr-backup/ --recursive
               
               # Cleanup old backups
               find /backups -name "leapmailr_backup_*.sql" -mtime +30 -delete

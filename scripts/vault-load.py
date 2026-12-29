@@ -82,7 +82,7 @@ def mail_url(token):
 
 def backup_keys(token):
     """An R2 token that can only read and write the backup bucket."""
-    print("From Cloudflare: R2 > Manage API tokens > Create (Object Read & Write, bucket leapmailr-backups only).")
+    print("From Cloudflare: R2 > Manage API tokens > Create (Object Read & Write, bucket leapmailr-backup only).")
     endpoint = input("S3 endpoint (https://....r2.cloudflarestorage.com): ").strip().rstrip("/")
     if not (endpoint.startswith("https://") and endpoint.endswith(".r2.cloudflarestorage.com")):
         sys.exit("That is not an R2 endpoint. Leave out the bucket name.")

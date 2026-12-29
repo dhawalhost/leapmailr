@@ -68,16 +68,16 @@ Create an S3 bucket for storing backups.
 
 ```bash
 # Create bucket
-aws s3 mb s3://leapmailr-backups --region us-east-1
+aws s3 mb s3://leapmailr-backup --region us-east-1
 
 # Enable versioning (recommended)
 aws s3api put-bucket-versioning \
-  --bucket leapmailr-backups \
+  --bucket leapmailr-backup \
   --versioning-configuration Status=Enabled
 
 # Enable encryption
 aws s3api put-bucket-encryption \
-  --bucket leapmailr-backups \
+  --bucket leapmailr-backup \
   --server-side-encryption-configuration '{
     "Rules": [{
       "ApplyServerSideEncryptionByDefault": {
@@ -88,7 +88,7 @@ aws s3api put-bucket-encryption \
 
 # Set lifecycle policy to transition old backups to Glacier
 aws s3api put-bucket-lifecycle-configuration \
-  --bucket leapmailr-backups \
+  --bucket leapmailr-backup \
   --lifecycle-configuration file://lifecycle-policy.json
 ```
 
@@ -145,7 +145,7 @@ DB_PORT="5432"
 DB_PASSWORD="your_password"  # Better: use .pgpass file
 
 BACKUP_DIR="/var/backups/leapmailr"
-S3_BUCKET="s3://leapmailr-backups/leapmailr/backups"
+S3_BUCKET="s3://leapmailr-backup/leapmailr/backups"
 RETENTION_DAYS="30"
 MAX_LOCAL_BACKUPS="7"
 
@@ -175,7 +175,7 @@ sudo /opt/leapmailr/scripts/backup-db.sh
 tail -f /var/log/leapmailr-backup.log
 
 # Verify S3 upload
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/
 ```
 
 #### 4. Schedule with Cron
@@ -228,7 +228,7 @@ set "DB_PORT=5432"
 set "PGPASSWORD=your_password"
 
 set "BACKUP_DIR=C:\backups\leapmailr"
-set "S3_BUCKET=s3://leapmailr-backups/leapmailr/backups"
+set "S3_BUCKET=s3://leapmailr-backup/leapmailr/backups"
 
 set "PG_BIN=C:\Program Files\PostgreSQL\15\bin"
 ```
@@ -242,7 +242,7 @@ C:\leapmailr\scripts\backup-db.bat
 type C:\logs\leapmailr-backup_*.log
 
 # Verify S3 upload
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/
 ```
 
 #### 3. Schedule with Task Scheduler
@@ -282,19 +282,19 @@ type C:\logs\leapmailr-backup_*.log
 ### List S3 Backups
 ```bash
 # List all backups
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/
 
 # List recent backups (last 10)
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/ --human-readable | tail -10
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/ --human-readable | tail -10
 
 # Get total backup size
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/ --summarize --human-readable
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/ --summarize --human-readable
 ```
 
 ### Verify Backup Integrity
 ```bash
 # Download a backup
-aws s3 cp s3://leapmailr-backups/leapmailr/backups/leapmailr_20250104_020000.sql.gz /tmp/
+aws s3 cp s3://leapmailr-backup/leapmailr/backups/leapmailr_20250104_020000.sql.gz /tmp/
 
 # Test decompression
 gunzip -t /tmp/leapmailr_20250104_020000.sql.gz
@@ -309,10 +309,10 @@ gunzip -t /tmp/leapmailr_20250104_020000.sql.gz
 #### 1. Download Backup
 ```bash
 # List available backups
-aws s3 ls s3://leapmailr-backups/leapmailr/backups/
+aws s3 ls s3://leapmailr-backup/leapmailr/backups/
 
 # Download specific backup
-aws s3 cp s3://leapmailr-backups/leapmailr/backups/leapmailr_20250104_020000.sql.gz /tmp/
+aws s3 cp s3://leapmailr-backup/leapmailr/backups/leapmailr_20250104_020000.sql.gz /tmp/
 ```
 
 #### 2. Decompress
@@ -382,14 +382,14 @@ aws configure
 **3. S3 upload fails**
 ```bash
 # Check S3 bucket exists
-aws s3 ls s3://leapmailr-backups/
+aws s3 ls s3://leapmailr-backup/
 
 # Check permissions
-aws s3api get-bucket-acl --bucket leapmailr-backups
+aws s3api get-bucket-acl --bucket leapmailr-backup
 
 # Test upload manually
 echo "test" > test.txt
-aws s3 cp test.txt s3://leapmailr-backups/test.txt
+aws s3 cp test.txt s3://leapmailr-backup/test.txt
 ```
 
 **4. Insufficient disk space**
@@ -439,8 +439,8 @@ sudo ufw status
            "s3:DeleteObject"
          ],
          "Resource": [
-           "arn:aws:s3:::leapmailr-backups/*",
-           "arn:aws:s3:::leapmailr-backups"
+           "arn:aws:s3:::leapmailr-backup/*",
+           "arn:aws:s3:::leapmailr-backup"
          ]
        }
      ]
@@ -487,7 +487,7 @@ This backup system addresses:
 
 **Audit Evidence:**
 - Backup logs: `/var/log/leapmailr-backup.log`
-- S3 bucket: `s3://leapmailr-backups/leapmailr/backups/`
+- S3 bucket: `s3://leapmailr-backup/leapmailr/backups/`
 - Cron configuration: `crontab -l`
 - Restoration test records: Document quarterly tests
 
