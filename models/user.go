@@ -19,6 +19,9 @@ type User struct {
 	IsActive      bool      `json:"is_active" gorm:"default:true"`
 	EmailVerified bool      `json:"email_verified" gorm:"default:false"`
 
+	// GoogleSub is Google's permanent ID of the linked Google account.
+	GoogleSub *string `json:"-" gorm:"uniqueIndex"`
+
 	// Security - Account Lockout (GAP-SEC-003)
 	FailedLoginAttempts int        `json:"-" gorm:"default:0"`
 	LockedUntil         *time.Time `json:"-"`

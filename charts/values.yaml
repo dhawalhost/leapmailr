@@ -47,7 +47,7 @@ workloads:
 
     image:
       repository: ghcr.io/dhawalhost/leapmailr
-      tag: "v0.3.5"
+      tag: "v0.4.0"
       pullPolicy: IfNotPresent
 
     containerPort: 8080
