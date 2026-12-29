@@ -13,7 +13,7 @@ import (
 
 // CreateContactHandler creates a new contact
 func CreateContactHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	var req models.CreateContactRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -32,7 +32,7 @@ func CreateContactHandler(c *gin.Context) {
 
 // GetContactHandler retrieves a single contact
 func GetContactHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	contactID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid contact ID"})
@@ -50,7 +50,7 @@ func GetContactHandler(c *gin.Context) {
 
 // ListContactsHandler lists all contacts for the user
 func ListContactsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	// Sanitize search query
 	search := c.Query("search")
@@ -106,7 +106,7 @@ func ListContactsHandler(c *gin.Context) {
 
 // UpdateContactHandler updates a contact
 func UpdateContactHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	contactID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid contact ID"})
@@ -129,7 +129,7 @@ func UpdateContactHandler(c *gin.Context) {
 
 // DeleteContactHandler deletes a contact
 func DeleteContactHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	contactID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid contact ID"})
@@ -146,7 +146,7 @@ func DeleteContactHandler(c *gin.Context) {
 
 // ImportContactsHandler bulk imports contacts
 func ImportContactsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	var req models.ImportContactsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -170,7 +170,7 @@ func ImportContactsHandler(c *gin.Context) {
 
 // GetContactStatsHandler retrieves contact statistics
 func GetContactStatsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	stats, err := service.GetContactStats(user.ID)
 	if err != nil {
@@ -183,7 +183,7 @@ func GetContactStatsHandler(c *gin.Context) {
 
 // ExportContactsHandler exports contacts as CSV
 func ExportContactsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	search := c.Query("search")
 	source := c.Query("source")
 

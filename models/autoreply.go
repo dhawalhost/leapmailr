@@ -18,11 +18,11 @@ type AutoReplyConfig struct {
 	FromEmail        string    `gorm:"type:varchar(255)" json:"from_email"` // Optional: custom from email
 	FromName         string    `gorm:"type:varchar(255)" json:"from_name"`  // Optional: custom from name
 	ReplyTo          string    `gorm:"type:varchar(255)" json:"reply_to"`   // Optional: reply-to address
-	IsActive         bool      `gorm:"default:true" json:"is_active"`
-	TriggerOnForm    bool      `gorm:"default:true" json:"trigger_on_form"`   // Trigger on /send-form
-	TriggerOnAPI     bool      `gorm:"default:false" json:"trigger_on_api"`   // Trigger on /send-email
-	IncludeVariables bool      `gorm:"default:true" json:"include_variables"` // Replace {{variables}} in body
-	DelaySeconds     int       `gorm:"default:0" json:"delay_seconds"`        // Delay before sending (0 = immediate)
+	IsActive         bool      `json:"is_active"`
+	TriggerOnForm    bool      `json:"trigger_on_form"`                     // Trigger on /send-form
+	TriggerOnAPI     bool      `gorm:"default:false" json:"trigger_on_api"` // Trigger on /send-email
+	IncludeVariables bool      `json:"include_variables"`                   // Replace {{variables}} in body
+	DelaySeconds     int       `gorm:"default:0" json:"delay_seconds"`      // Delay before sending (0 = immediate)
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }

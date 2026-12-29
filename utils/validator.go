@@ -238,22 +238,6 @@ func ValidateEmail(email string) error {
 	return nil
 }
 
-// SanitizeInput sanitizes user input to prevent XSS
-func SanitizeInput(input string) string {
-	// Trim whitespace
-	input = strings.TrimSpace(input)
-
-	// Remove null bytes
-	input = strings.ReplaceAll(input, "\x00", "")
-
-	// Limit length to prevent buffer overflow
-	if len(input) > 10000 {
-		input = input[:10000]
-	}
-
-	return input
-}
-
 // ValidateName validates first/last name
 func ValidateName(name string) error {
 	if name == "" {
@@ -265,7 +249,7 @@ func ValidateName(name string) error {
 	}
 
 	// Allow letters, spaces, hyphens, apostrophes
-	nameRegex := regexp.MustCompile(`^[a-zA-Z\s'-]+$`)
+	nameRegex := regexp.MustCompile(`^[\p{L}\p{M}\s.'’-]+$`)
 	if !nameRegex.MatchString(name) {
 		return errors.New("name contains invalid characters")
 	}

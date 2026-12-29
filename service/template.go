@@ -2,13 +2,23 @@ package service
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// templateOrder lists every accepted sort. Order() inserts its argument into
+// the SQL as is, so caller input must never reach it directly.
+var templateOrder = map[string]string{
+	"name": "name ASC", "name asc": "name ASC", "name desc": "name DESC",
+	"created_at": "created_at DESC", "created_at asc": "created_at ASC", "created_at desc": "created_at DESC",
+	"updated_at": "updated_at DESC", "updated_at asc": "updated_at ASC", "updated_at desc": "updated_at DESC",
+}
 
 // TemplateService handles template operations
 type TemplateService struct {
@@ -58,8 +68,7 @@ func (s *TemplateService) CreateTemplate(req models.CreateTemplateRequest, userI
 // GetTemplate retrieves a template by ID
 func (s *TemplateService) GetTemplate(templateID, userID uuid.UUID) (*models.Template, error) {
 	var template models.Template
-	err := s.db.Where("id = ? AND (user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))",
-		templateID, userID, userID).First(&template).Error
+	err := s.db.Where("id = ? AND ("+ownedByUser+" OR (is_default AND is_public))", templateID, userID, userID).First(&template).Error
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -75,6 +84,9 @@ func (s *TemplateService) UpdateTemplate(templateID uuid.UUID, req models.Update
 		return nil, err
 	}
 
+	previous := models.TemplateRevision{TemplateID: template.ID, Version: template.Version, Name: template.Name,
+		Subject: template.Subject, HTMLContent: template.HTMLContent, TextContent: template.TextContent, CreatedAt: template.UpdatedAt}
+
 	// Apply updates
 	contentChanged := s.applyTemplateUpdates(template, req)
 
@@ -85,7 +97,15 @@ func (s *TemplateService) UpdateTemplate(templateID uuid.UUID, req models.Update
 
 	template.UpdatedAt = time.Now()
 
-	if err := s.db.Save(template).Error; err != nil {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if contentChanged {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&previous).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Save(template).Error
+	})
+	if err != nil {
 		return nil, fmt.Errorf("failed to update template: %w", err)
 	}
 
@@ -113,16 +133,16 @@ func (s *TemplateService) applyTemplateUpdates(template *models.Template, req mo
 		template.Description = req.Description
 	}
 	if req.Subject != "" {
+		contentChanged = contentChanged || template.Subject != req.Subject
 		template.Subject = req.Subject
-		contentChanged = true
 	}
 	if req.HTMLContent != "" {
+		contentChanged = contentChanged || template.HTMLContent != req.HTMLContent
 		template.HTMLContent = req.HTMLContent
-		contentChanged = true
 	}
 	if req.TextContent != "" {
+		contentChanged = contentChanged || template.TextContent != req.TextContent
 		template.TextContent = req.TextContent
-		contentChanged = true
 	}
 	if req.Variables != "" {
 		template.Variables = req.Variables
@@ -188,7 +208,10 @@ func (s *TemplateService) ListTemplates(userID uuid.UUID, filters models.Templat
 	// Apply ordering
 	orderBy := "created_at DESC"
 	if filters.OrderBy != "" {
-		orderBy = filters.OrderBy
+		var ok bool
+		if orderBy, ok = templateOrder[strings.ToLower(strings.TrimSpace(filters.OrderBy))]; !ok {
+			return nil, invalid("order_by must be name, created_at or updated_at, optionally followed by asc or desc")
+		}
 	}
 	query = query.Order(orderBy)
 
@@ -214,22 +237,11 @@ func (s *TemplateService) TestTemplate(templateID, userID uuid.UUID, testData ma
 		return nil, err
 	}
 
-	// Use the email service to process the template
-	emailSvc := NewEmailService()
-	htmlContent, textContent, err := emailSvc.processTemplate(*template, testData, template.Subject)
+	r, err := renderEmail(*template, "", testData)
 	if err != nil {
-		return &models.TemplateTestResult{
-			Success: false,
-			Error:   err.Error(),
-		}, nil
+		return &models.TemplateTestResult{Success: false, Error: err.Error()}, nil
 	}
-
-	return &models.TemplateTestResult{
-		Success:     true,
-		HTMLContent: htmlContent,
-		TextContent: textContent,
-		Subject:     template.Subject,
-	}, nil
+	return &models.TemplateTestResult{Success: true, HTMLContent: r.HTML, TextContent: r.Text, Subject: r.Subject}, nil
 }
 
 // CloneTemplate creates a copy of an existing template
@@ -260,27 +272,33 @@ func (s *TemplateService) CloneTemplate(templateID, userID uuid.UUID, name strin
 
 // GetTemplateVersions retrieves version history of a template
 func (s *TemplateService) GetTemplateVersions(templateID, userID uuid.UUID) ([]models.TemplateVersion, error) {
-	var versions []models.TemplateVersion
-
-	// This is a simplified version - in production, you'd have a separate versions table
-	// For now, we just return the current template as version 1
 	template, err := s.GetTemplate(templateID, userID)
 	if err != nil {
 		return nil, err
 	}
-
-	versions = append(versions, models.TemplateVersion{
-		ID:          template.ID,
-		Version:     template.Version,
-		Name:        template.Name,
-		Subject:     template.Subject,
-		HTMLContent: template.HTMLContent,
-		TextContent: template.TextContent,
-		CreatedAt:   template.UpdatedAt,
-		IsActive:    template.IsActive,
-	})
-
+	versions := []models.TemplateVersion{{ID: template.ID, Version: template.Version, Name: template.Name, Subject: template.Subject,
+		HTMLContent: template.HTMLContent, TextContent: template.TextContent, CreatedAt: template.UpdatedAt, IsActive: true}}
+	var revisions []models.TemplateRevision
+	if err := s.db.Where("template_id = ?", template.ID).Order("version DESC").Limit(50).Find(&revisions).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range revisions {
+		versions = append(versions, models.TemplateVersion{ID: r.ID, Version: r.Version, Name: r.Name, Subject: r.Subject,
+			HTMLContent: r.HTMLContent, TextContent: r.TextContent, CreatedAt: r.CreatedAt})
+	}
 	return versions, nil
+}
+
+// RestoreTemplateVersion makes an earlier version current again, as a new version.
+func (s *TemplateService) RestoreTemplateVersion(templateID, userID uuid.UUID, version int) (*models.Template, error) {
+	if _, err := s.findTemplateForUpdate(templateID, userID); err != nil {
+		return nil, ErrNotFound
+	}
+	var r models.TemplateRevision
+	if err := s.db.Where("template_id = ? AND version = ?", templateID, version).Take(&r).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	return s.UpdateTemplate(templateID, models.UpdateTemplateRequest{Subject: r.Subject, HTMLContent: r.HTMLContent, TextContent: r.TextContent}, userID)
 }
 
 // GetDefaultTemplates retrieves all default/pre-built templates

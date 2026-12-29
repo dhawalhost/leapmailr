@@ -13,7 +13,8 @@ import (
 
 // EncryptionService handles encryption and decryption of sensitive data
 type EncryptionService struct {
-	key []byte
+	key      []byte
+	previous []byte // only set while rotating keys
 }
 
 // NewEncryptionService creates a new encryption service
@@ -34,7 +35,13 @@ func NewEncryptionService() (*EncryptionService, error) {
 		return nil, errors.New("ENCRYPTION_KEY must be 32 bytes (256 bits) when decoded")
 	}
 
-	return &EncryptionService{key: key}, nil
+	e := &EncryptionService{key: key}
+	if conf.EncryptionKeyPrevious != "" {
+		if e.previous, err = base64.StdEncoding.DecodeString(conf.EncryptionKeyPrevious); err != nil || len(e.previous) != 32 {
+			return nil, errors.New("ENCRYPTION_KEY_PREVIOUS must be 32 bytes, base64 encoded")
+		}
+	}
+	return e, nil
 }
 
 // Encrypt encrypts plaintext using AES-256-GCM
@@ -69,6 +76,26 @@ func (e *EncryptionService) Encrypt(plaintext string) (string, error) {
 
 // Decrypt decrypts base64-encoded ciphertext using AES-256-GCM
 func (e *EncryptionService) Decrypt(ciphertext string) (string, error) {
+	plain, err := decryptWith(e.key, ciphertext)
+	if err != nil && e.previous != nil {
+		return decryptWith(e.previous, ciphertext)
+	}
+	return plain, err
+}
+
+// NeedsRotation reports whether a value is still encrypted with the previous key
+func (e *EncryptionService) NeedsRotation(ciphertext string) bool {
+	if ciphertext == "" || e.previous == nil {
+		return false
+	}
+	if _, err := decryptWith(e.key, ciphertext); err == nil {
+		return false
+	}
+	_, err := decryptWith(e.previous, ciphertext)
+	return err == nil
+}
+
+func decryptWith(key []byte, ciphertext string) (string, error) {
 	if ciphertext == "" {
 		return "", nil
 	}
@@ -79,7 +106,7 @@ func (e *EncryptionService) Decrypt(ciphertext string) (string, error) {
 		return "", err
 	}
 
-	block, err := aes.NewCipher(e.key)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}

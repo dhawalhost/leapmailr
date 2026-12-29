@@ -1,8 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"reflect"
+	"syscall"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/config"
@@ -11,6 +18,7 @@ import (
 	"github.com/dhawalhost/leapmailr/logging"
 	"github.com/dhawalhost/leapmailr/middleware"
 	"github.com/dhawalhost/leapmailr/monitoring"
+	"github.com/dhawalhost/leapmailr/service"
 	"github.com/dhawalhost/leapmailr/utils"
 
 	"github.com/gin-gonic/gin"
@@ -23,6 +31,9 @@ import (
 func main() {
 	// Load configuration
 	conf := config.LoadConfig()
+	if err := conf.Validate(); err != nil {
+		log.Fatalf("Configuration error: %v", err)
+	}
 	if conf.EnvMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -103,6 +114,10 @@ func main() {
 
 	// Setup Gin router
 	r := gin.New()
+	// Only believe X-Forwarded-For from known proxies, or rate limits are easy to dodge.
+	if err := r.SetTrustedProxies(conf.TrustedProxies); err != nil {
+		log.Fatalf("Invalid TRUSTED_PROXIES: %v", err)
+	}
 
 	// New Relic middleware (GAP-AV-003) - first in chain for full transaction tracking
 	r.Use(middleware.NewRelicMiddleware(nrApp))
@@ -116,28 +131,21 @@ func main() {
 	// Security middlewares (GAP-SEC-011, GAP-SEC-012)
 	r.Use(middleware.RedirectToHTTPS(conf.EnvMode)) // Redirect HTTP to HTTPS
 	r.Use(middleware.SecurityHeaders())             // Add security headers (HSTS, CSP, etc.)
-	r.Use(middleware.CorsMiddleware(conf.EnvMode))  // Strict CORS with whitelist
-	r.Use(middleware.TrustedProxyHeaders())         // Handle proxy headers correctly
-	r.Use(gin.Recovery())                           // Panic recovery
-	r.Use(middleware.EnhancedRateLimiter(nil))      // Multi-tier rate limiting (GAP-SEC-010)
-
-	// Input validation and sanitization middlewares (GAP-SEC-013)
-	r.Use(middleware.ContentTypeValidator())     // Validate content-type headers
-	r.Use(middleware.InputSanitizer())           // Sanitize all inputs
-	r.Use(middleware.XSSProtection())            // Add XSS protection headers
-	r.Use(middleware.ValidateEmailAttachments()) // Validate email attachments
+	r.Use(middleware.CorsMiddleware(conf.AllowedOrigins))
+	r.Use(gin.Recovery())
+	r.Use(middleware.RateLimit(conf.RateLimit))
+	r.Use(middleware.RequestSizeLimit(15 * 1024 * 1024)) // fits a 10 MB attachment in base64
+	r.Use(middleware.ContentTypeValidator())
+	r.Use(middleware.ValidateEmailAttachments())
 
 	// CSRF protection middleware (GAP-SEC-014) - after auth, validates X-CSRF-Token header
 	r.Use(middleware.CSRFProtection())
 
-	// Request size limit (10MB for file uploads, adjust as needed)
-	r.Use(middleware.RequestSizeLimit(10 * 1024 * 1024))
-
 	// Public health and metrics routes (GAP-AV-003)
-	r.GET("/health", handlers.HandleHealthCheck)          // Detailed health check
-	r.GET("/health/ready", handlers.HandleReadinessCheck) // Kubernetes readiness probe
-	r.GET("/health/live", handlers.HandleLivenessCheck)   // Kubernetes liveness probe
-	r.GET("/metrics", gin.WrapH(promhttp.Handler()))      // Prometheus metrics endpoint
+	r.GET("/health", handlers.HandleHealthCheck)                                                                      // Detailed health check
+	r.GET("/health/ready", handlers.HandleReadinessCheck)                                                             // Kubernetes readiness probe
+	r.GET("/health/live", handlers.HandleLivenessCheck)                                                               // Kubernetes liveness probe
+	r.GET("/metrics", middleware.MetricsAuth(conf.MetricsToken, conf.IsDevelopment()), gin.WrapH(promhttp.Handler())) // Prometheus metrics endpoint
 
 	// Email tracking routes (public - no auth required for pixel and click tracking)
 	r.GET("/api/v1/track/open/:pixel_id", handlers.TrackOpenHandler)
@@ -154,6 +162,9 @@ func main() {
 			auth.POST("/login-mfa", handlers.LoginWithMFAHandler)                // MFA login (GAP-SEC-001)
 			auth.POST("/login-backup-code", handlers.LoginWithBackupCodeHandler) // Backup code login (GAP-SEC-001)
 			auth.POST("/refresh", handlers.RefreshTokenHandler)
+			auth.POST("/forgot-password", handlers.ForgotPasswordHandler)
+			auth.POST("/reset-password", handlers.ResetPasswordHandler)
+			auth.POST("/verify-email", handlers.VerifyEmailHandler)
 		}
 
 		// EmailJS-compatible routes (with authentication)
@@ -161,12 +172,13 @@ func main() {
 		api.POST("/email/send-form", handlers.SendFormHandler) // EmailJS compatibility - uses API key
 		api.POST("/email/send-bulk", handlers.AuthMiddleware(), handlers.SendBulkEmailHandler)
 
-		// Webhook routes (public - will be secured by provider-specific tokens/signatures)
-		webhooks := api.Group("/webhooks")
-		{
-			webhooks.POST("/:provider", handlers.WebhookHandler)      // SendGrid, Mailgun, etc.
-			webhooks.POST("/generic", handlers.GenericWebhookHandler) // Custom webhooks
-		}
+		// Public form submissions and unsubscribe links
+		api.POST("/f/:key", handlers.SubmitFormHandler)
+		api.GET("/unsubscribe/:token", handlers.UnsubscribeHandler)
+		api.POST("/unsubscribe/:token", handlers.UnsubscribeHandler)
+
+		// Delivery events; the secret token identifies the email service
+		api.POST("/webhooks/:provider/:token", handlers.WebhookHandler)
 
 		// Protected routes (require authentication)
 		protected := api.Group("/", handlers.AuthMiddleware())
@@ -174,6 +186,8 @@ func main() {
 			// User management
 			protected.GET("/profile", handlers.ProfileHandler)
 			protected.POST("/auth/logout", handlers.LogoutHandler)
+			protected.POST("/auth/change-password", handlers.RequireSession(), handlers.ChangePasswordHandler)
+			protected.POST("/auth/resend-verification", handlers.RequireSession(), handlers.ResendVerificationHandler)
 
 			// Project management
 			projects := protected.Group("/projects")
@@ -190,6 +204,17 @@ func main() {
 			// Email management
 			protected.GET("/emails", handlers.GetEmailHistoryHandler)
 			protected.GET("/emails/:id", handlers.GetEmailStatusHandler)
+			protected.POST("/emails/:id/cancel", handlers.CancelEmailHandler)
+
+			// Public form endpoints
+			forms := protected.Group("/forms")
+			{
+				forms.GET("", handlers.ListFormsHandler)
+				forms.POST("", handlers.CreateFormHandler)
+				forms.GET("/:id", handlers.GetFormHandler)
+				forms.PUT("/:id", handlers.UpdateFormHandler)
+				forms.DELETE("/:id", handlers.DeleteFormHandler)
+			}
 
 			// Template management
 			templates := protected.Group("/templates")
@@ -204,6 +229,7 @@ func main() {
 				templates.POST("/:id/test", handlers.TestTemplateHandler)
 				templates.POST("/:id/clone", handlers.CloneTemplateHandler)
 				templates.GET("/:id/versions", handlers.GetTemplateVersionsHandler)
+				templates.POST("/:id/versions/:version/restore", handlers.RestoreTemplateVersionHandler)
 			}
 
 			// Email service management
@@ -215,7 +241,6 @@ func main() {
 				services.POST("", handlers.CreateEmailServiceHandler)
 				services.GET("", handlers.ListEmailServicesHandler)
 				services.GET("/:id", handlers.GetEmailServiceHandler)
-				services.GET("/:id/config", handlers.GetEmailServiceConfigHandler) // Debug: view config
 				services.PUT("/:id", handlers.UpdateEmailServiceHandler)
 				services.DELETE("/:id", handlers.DeleteEmailServiceHandler)
 				services.POST("/:id/test", handlers.TestEmailServiceHandler)
@@ -257,13 +282,14 @@ func main() {
 			// Email tracking and analytics
 			tracking := protected.Group("/analytics")
 			{
+				tracking.GET("/overview", handlers.GetOverviewHandler)
 				tracking.GET("/email/:email_id", handlers.GetEmailAnalyticsHandler)
 				tracking.GET("/email/:email_id/events", handlers.GetEmailTrackingEventsHandler)
 				tracking.GET("/campaign/:campaign_id", handlers.GetCampaignAnalyticsHandler)
 			}
 
 			// API Key Pair management (for SDK usage)
-			apikeys := protected.Group("/api-keys")
+			apikeys := protected.Group("/api-keys", handlers.RequireSession())
 			{
 				apikeys.POST("", handlers.GenerateAPIKeyPairHandler)
 				apikeys.GET("", handlers.ListAPIKeyPairsHandler)
@@ -289,7 +315,7 @@ func main() {
 			}
 
 			// Multi-Factor Authentication (GAP-SEC-001)
-			mfa := protected.Group("/mfa")
+			mfa := protected.Group("/mfa", handlers.RequireSession())
 			{
 				mfa.POST("/setup", handlers.SetupMFAHandler)                                // Start MFA setup
 				mfa.POST("/verify-setup", handlers.VerifyMFASetupHandler)                   // Complete MFA setup
@@ -298,18 +324,35 @@ func main() {
 				mfa.GET("/status", handlers.GetMFAStatusHandler)                            // Get MFA status
 			}
 
-			// TODO: Add more protected routes for:
-			// - Analytics
-			// - Organization management
 		}
 	}
 
-	// Start server
-	log.Printf("Server starting on port %s", conf.Port)
-	if err := r.Run(fmt.Sprintf(":%v", conf.Port)); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
-	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
+	queueDone := make(chan struct{})
+	go func() {
+		defer close(queueDone)
+		service.NewQueue().Run(ctx)
+	}()
+
+	server := &http.Server{Addr: ":" + conf.Port, Handler: r, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 60 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 120 * time.Second}
+	go func() {
+		log.Printf("Server starting on port %s", conf.Port)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Failed to start server: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Println("Shutting down: finishing requests and deliveries in progress")
+	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdown); err != nil {
+		log.Printf("Shutdown: %v", err)
+	}
+	<-queueDone
 }
 
 // validatorAdapter adapts our custom validator to Gin's validator interface
@@ -318,6 +361,13 @@ type validatorAdapter struct {
 }
 
 func (v *validatorAdapter) ValidateStruct(obj interface{}) error {
+	t := reflect.TypeOf(obj)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil // maps and lists have no validation tags
+	}
 	return v.validator.Struct(obj)
 }
 

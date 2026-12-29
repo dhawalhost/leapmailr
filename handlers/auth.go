@@ -1,17 +1,18 @@
 package handlers
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/database"
+	"github.com/dhawalhost/leapmailr/middleware"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/service"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 // Common error messages
@@ -39,11 +40,29 @@ func RegisterHandler(c *gin.Context) {
 		})
 		return
 	}
+	go func() {
+		if err := authService.SendVerification(response.User); err != nil && !errors.Is(err, service.ErrSystemMail) {
+			log.Printf("verification email failed: %v", err)
+		}
+	}()
+	startSession(c, http.StatusCreated, response)
+}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"status": "success",
-		"data":   response,
-	})
+// startSession sets the session cookies and returns the tokens.
+func startSession(c *gin.Context, status int, response *models.AuthResponse) {
+	csrfToken, err := utils.GetCSRFService().GenerateToken(response.User.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": errCSRFTokenGenFailed})
+		return
+	}
+	utils.SetAuthCookies(c, response.AccessToken, response.RefreshToken, csrfToken, config.GetConfig().EnvMode)
+	c.JSON(status, gin.H{"status": "success", "data": gin.H{
+		"user":          response.User,
+		"access_token":  response.AccessToken,
+		"refresh_token": response.RefreshToken,
+		"expires_in":    response.ExpiresIn,
+		"csrf_token":    csrfToken,
+	}})
 }
 
 // LoginHandler handles user login (GAP-SEC-014: Cookie-based auth)
@@ -80,31 +99,7 @@ func LoginHandler(c *gin.Context) {
 		return
 	}
 
-	// Generate CSRF token
-	csrfService := utils.GetCSRFService()
-	userID, _ := uuid.Parse(response.User.ID.String())
-	csrfToken, err := csrfService.GenerateToken(userID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": errCSRFTokenGenFailed,
-		})
-		return
-	}
-
-	// Set secure cookies (GAP-SEC-014)
-	conf := config.LoadConfig()
-	utils.SetAuthCookies(c, response.AccessToken, response.RefreshToken, csrfToken, conf.EnvMode)
-
-	// Return success with user data and tokens (for hybrid cookie + localStorage approach)
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data": gin.H{
-			"user":          response.User,
-			"access_token":  response.AccessToken,
-			"refresh_token": response.RefreshToken,
-			"csrf_token":    csrfToken,
-		},
-	})
+	startSession(c, http.StatusOK, response)
 }
 
 // LoginWithMFAHandler handles login with MFA code (GAP-SEC-001, GAP-SEC-014)
@@ -141,30 +136,7 @@ func LoginWithMFAHandler(c *gin.Context) {
 		return
 	}
 
-	// Generate CSRF token
-	csrfService := utils.GetCSRFService()
-	userID, _ := uuid.Parse(response.User.ID.String())
-	csrfToken, err := csrfService.GenerateToken(userID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": errCSRFTokenGenFailed,
-		})
-		return
-	}
-
-	// Set secure cookies (GAP-SEC-014)
-	conf := config.LoadConfig()
-	utils.SetAuthCookies(c, response.AccessToken, response.RefreshToken, csrfToken, conf.EnvMode)
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data": gin.H{
-			"user":          response.User,
-			"access_token":  response.AccessToken,
-			"refresh_token": response.RefreshToken,
-			"csrf_token":    csrfToken,
-		},
-	})
+	startSession(c, http.StatusOK, response)
 }
 
 // LoginWithBackupCodeHandler handles login with backup code instead of MFA (GAP-SEC-001)
@@ -201,30 +173,7 @@ func LoginWithBackupCodeHandler(c *gin.Context) {
 		return
 	}
 
-	// Generate CSRF token
-	csrfService := utils.GetCSRFService()
-	userID, _ := uuid.Parse(response.User.ID.String())
-	csrfToken, err := csrfService.GenerateToken(userID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": errCSRFTokenGenFailed,
-		})
-		return
-	}
-
-	// Set secure cookies (GAP-SEC-014)
-	conf := config.LoadConfig()
-	utils.SetAuthCookies(c, response.AccessToken, response.RefreshToken, csrfToken, conf.EnvMode)
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data": gin.H{
-			"user":          response.User,
-			"access_token":  response.AccessToken,
-			"refresh_token": response.RefreshToken,
-			"csrf_token":    csrfToken,
-		},
-	})
+	startSession(c, http.StatusOK, response)
 }
 
 // RefreshTokenHandler handles token refresh (GAP-SEC-014: Cookie-based)
@@ -252,56 +201,16 @@ func RefreshTokenHandler(c *gin.Context) {
 		return
 	}
 
-	// Generate new CSRF token
-	csrfService := utils.GetCSRFService()
-	userID, _ := uuid.Parse(response.User.ID.String())
-	csrfToken, err := csrfService.GenerateToken(userID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": errCSRFTokenGenFailed,
-		})
-		return
-	}
-
-	// Update cookies with new tokens
-	conf := config.LoadConfig()
-	utils.SetAuthCookies(c, response.AccessToken, response.RefreshToken, csrfToken, conf.EnvMode)
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data": gin.H{
-			"user":          response.User,
-			"access_token":  response.AccessToken,
-			"refresh_token": response.RefreshToken,
-			"csrf_token":    csrfToken,
-		},
-	})
+	startSession(c, http.StatusOK, response)
 }
 
 // LogoutHandler handles user logout (GAP-SEC-014: Clear cookies and CSRF token)
 func LogoutHandler(c *gin.Context) {
-	user, exists := c.Get("user")
-	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "User not authenticated",
-		})
-		return
-	}
-
-	userData := user.(*models.User)
-	authService := service.NewAuthService()
-	if err := authService.Logout(userData.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to logout",
-		})
-		return
-	}
-
-	// Delete CSRF token from service
-	csrfToken, _ := c.Cookie("csrf_token")
-	if csrfToken != "" {
-		csrfService := utils.GetCSRFService()
-		csrfService.DeleteToken(csrfToken)
+	if token := sessionToken(c); token != "" {
+		if err := service.NewAuthService().Logout(token); err != nil {
+			respondError(c, err)
+			return
+		}
 	}
 
 	// Clear authentication cookies
@@ -315,208 +224,105 @@ func LogoutHandler(c *gin.Context) {
 
 // ProfileHandler returns the current user's profile
 func ProfileHandler(c *gin.Context) {
-	user, exists := c.Get("user")
-	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "User not authenticated",
-		})
-		return
-	}
-
-	userData := user.(*models.User)
-
-	// Remove sensitive information
-	userData.PasswordHash = ""
-	userData.PrivateKey = ""
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data":   userData,
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": currentUser(c)})
 }
 
-// AuthMiddleware validates JWT tokens, API keys, or public/private key pairs
-// AuthMiddleware validates user authentication via JWT (header or cookie) or API keys (GAP-SEC-014)
+// sessionToken returns the session token from the Authorization header or cookie.
+func sessionToken(c *gin.Context) string {
+	if t, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer "); ok {
+		return t
+	}
+	t, _ := c.Cookie("access_token")
+	return t
+}
+
+func unauthorized(c *gin.Context, message string) {
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": message})
+}
+
+// AuthMiddleware accepts a session token, or a private API key sent as
+// "Authorization: Bearer sk_live_...", X-API-Key or X-Private-Key.
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authService := service.NewAuthService()
+		bearer, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		key := c.GetHeader("X-Private-Key")
+		if key == "" {
+			key = c.GetHeader("X-API-Key")
+		}
+		if strings.HasPrefix(bearer, "sk_") {
+			key = bearer
+		}
 
-		// Check for Authorization header first (JWT)
-		authHeader := c.GetHeader("Authorization")
-		var tokenString string
-
-		if authHeader != "" {
-			// Extract JWT token from header
-			tokenParts := strings.Split(authHeader, " ")
-			if len(tokenParts) != 2 || tokenParts[0] != "Bearer" {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "Invalid authorization header format",
-				})
-				c.Abort()
+		var user *models.User
+		if key != "" {
+			var err error
+			if user, err = userForKey(c, key); err != nil {
+				unauthorized(c, "Invalid API key")
 				return
 			}
-			tokenString = tokenParts[1]
+			if c.IsAborted() {
+				return
+			}
 		} else {
-			// Try to get token from cookie (GAP-SEC-014)
-			cookieToken, err := c.Cookie("access_token")
-			if err == nil && cookieToken != "" {
-				tokenString = cookieToken
-			}
-		}
-
-		// If we have a token (from header or cookie), validate it
-		if tokenString != "" {
-			user, err := authService.ValidateJWT(tokenString)
-			if err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "Invalid or expired token",
-				})
-				c.Abort()
+			// Public keys are visible to anyone, so they never grant access.
+			if c.GetHeader("X-Public-Key") != "" {
+				unauthorized(c, "A public key can't call this API. Use your private key from a server, or a form for browser code.")
 				return
 			}
-
-			c.Set("user", user)
-			c.Set("userID", user.ID.String())
-			c.Set("auth_method", "jwt")
-			c.Next()
-			return
-		}
-
-		// Check for public/private key pair in headers (for SDK usage)
-		publicKey := c.GetHeader("X-Public-Key")
-		privateKey := c.GetHeader("X-Private-Key")
-
-		// Enhanced authentication: Both public and private keys provided (backend usage)
-		if publicKey != "" && privateKey != "" {
-			keyPair, err := service.ValidateAPIKeyPair(publicKey, privateKey)
-			if err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "Invalid or expired API key pair",
-				})
-				c.Abort()
+			token := sessionToken(c)
+			if token == "" {
+				unauthorized(c, "Missing authentication credentials")
 				return
 			}
-
-			// Get user associated with this key pair
-			var user models.User
-			if err := database.GetDB().Where("id = ?", keyPair.UserID).First(&user).Error; err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "User not found",
-				})
-				c.Abort()
+			var err error
+			if user, err = service.NewAuthService().ValidateJWT(token); err != nil {
+				unauthorized(c, "Invalid or expired token")
 				return
 			}
-
-			c.Set("user", user)
-			c.Set("userID", user.ID.String())
-			c.Set("auth_method", "api_key_pair_full")
-			c.Set("auth_level", "enhanced") // Full API access
-			c.Set("api_key_id", keyPair.ID)
-			c.Next()
-			return
-		}
-
-		// Basic authentication: Only public key provided (frontend usage)
-		if publicKey != "" {
-			keyPair, err := service.ValidatePublicKey(publicKey)
-			if err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "Invalid or expired public key",
-				})
-				c.Abort()
+			c.Set("auth_method", "session")
+			if !middleware.Allow("user:"+user.ID.String(), 600) {
+				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "Too many requests. Please slow down."})
 				return
 			}
-
-			// Get user associated with this key pair
-			var user models.User
-			if err := database.GetDB().Where("id = ?", keyPair.UserID).First(&user).Error; err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error": "User not found",
-				})
-				c.Abort()
-				return
-			}
-
-			c.Set("user", user)
-			c.Set("userID", user.ID.String())
-			c.Set("auth_method", "public_key_only")
-			c.Set("auth_level", "basic") // Limited to template-based sending
-			c.Set("api_key_id", keyPair.ID)
-
-			// Update last used timestamp for public key usage
-			now := time.Now()
-			database.GetDB().Model(&keyPair).Updates(map[string]interface{}{
-				"last_used_at": now,
-				"usage_count":  keyPair.UsageCount + 1,
-			})
-
-			c.Next()
-			return
 		}
-
-		// Check for API key in header
-		apiKey := c.GetHeader("X-API-Key")
-		if apiKey == "" {
-			// Check for API key in query parameter
-			apiKey = c.Query("api_key")
-		}
-
-		if apiKey == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"error": "Missing authentication credentials",
-			})
-			c.Abort()
-			return
-		}
-
-		user, err := authService.ValidateAPIKey(apiKey)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"error": "Invalid API key",
-			})
-			c.Abort()
-			return
-		}
-
 		c.Set("user", user)
 		c.Set("userID", user.ID.String())
-		c.Set("auth_method", "api_key")
 		c.Next()
 	}
 }
 
-// OptionalAuthMiddleware provides optional authentication
-func OptionalAuthMiddleware() gin.HandlerFunc {
+func userForKey(c *gin.Context, key string) (*models.User, error) {
+	c.Set("auth_method", "api_key")
+	if !strings.HasPrefix(key, "sk_") {
+		return service.NewAuthService().ValidateAPIKey(key) // account keys issued before key pairs
+	}
+	pair, err := service.ValidatePrivateKey(key, c.GetHeader("X-Public-Key"))
+	if err != nil {
+		return nil, err
+	}
+	var user models.User
+	if err := database.GetDB().Where("id = ? AND is_active", pair.UserID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	sending := strings.HasPrefix(c.FullPath(), "/api/v1/email/send")
+	if !service.KeyAllows(pair, "full") && (!sending || !service.KeyAllows(pair, "send")) {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "This API key can only send email"})
+		return &user, nil
+	}
+	if !middleware.Allow("key:"+pair.ID.String(), pair.RateLimit) {
+		c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "API key rate limit exceeded"})
+	}
+	return &user, nil
+}
+
+// RequireSession blocks API keys from account settings, so a leaked key can't
+// create more keys or change how the account is secured.
+func RequireSession() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authService := service.NewAuthService()
-
-		// Check for Authorization header (JWT)
-		authHeader := c.GetHeader("Authorization")
-		if authHeader != "" {
-			tokenParts := strings.Split(authHeader, " ")
-			if len(tokenParts) == 2 && tokenParts[0] == "Bearer" {
-				user, err := authService.ValidateJWT(tokenParts[1])
-				if err == nil {
-					c.Set("user", user)
-					c.Set("auth_method", "jwt")
-				}
-			}
-		} else {
-			// Check for API key
-			apiKey := c.GetHeader("X-API-Key")
-			if apiKey == "" {
-				apiKey = c.Query("api_key")
-			}
-
-			if apiKey != "" {
-				user, err := authService.ValidateAPIKey(apiKey)
-				if err == nil {
-					c.Set("user", user)
-					c.Set("auth_method", "api_key")
-				}
-			}
+		if c.GetString("auth_method") != "session" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Sign in to the dashboard to change this"})
+			return
 		}
-
 		c.Next()
 	}
 }
@@ -534,21 +340,6 @@ func GetUserFromContext(c *gin.Context) (*models.User, error) {
 	}
 
 	return userData, nil
-}
-
-// RequireUser middleware that requires authenticated user
-func RequireUser() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		_, err := GetUserFromContext(c)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"error": "Authentication required",
-			})
-			c.Abort()
-			return
-		}
-		c.Next()
-	}
 }
 
 // ChangePasswordHandler handles password change requests (GAP-SEC-002)

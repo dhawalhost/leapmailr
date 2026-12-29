@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/config"
@@ -22,7 +23,7 @@ const (
 	errFailedGenTokens    = "failed to generate tokens: %w"
 	errUserNotFound       = "user not found"
 	errInvalidCredentials = "invalid credentials"
-	queryEmailIsActive    = "email = ? AND is_active = ?"
+	queryEmailIsActive    = "LOWER(email) = LOWER(?) AND is_active = ?"
 	queryUserID           = "user_id = ?"
 )
 
@@ -46,9 +47,9 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 	}
 
 	// Sanitize inputs (GAP-SEC-013)
-	req.Email = utils.SanitizeInput(req.Email)
-	req.FirstName = utils.SanitizeInput(req.FirstName)
-	req.LastName = utils.SanitizeInput(req.LastName)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	req.FirstName = strings.TrimSpace(req.FirstName)
+	req.LastName = strings.TrimSpace(req.LastName)
 
 	// Validate name fields
 	if err := utils.ValidateName(req.FirstName); err != nil {
@@ -65,7 +66,7 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 
 	// Check if user already exists
 	var existingUser models.User
-	if err := s.db.Where("email = ?", req.Email).First(&existingUser).Error; err == nil {
+	if err := s.db.Where("LOWER(email) = LOWER(?)", req.Email).First(&existingUser).Error; err == nil {
 		return nil, fmt.Errorf("user with email %s already exists", req.Email)
 	} else if err != gorm.ErrRecordNotFound {
 		return nil, fmt.Errorf("database error: %w", err)
@@ -104,7 +105,7 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 		PasswordHash: string(hashedPassword),
 		FirstName:    req.FirstName,
 		LastName:     req.LastName,
-		APIKey:       apiKey,
+		APIKey:       hashToken(apiKey),
 		PrivateKey:   encryptedPrivateKey,
 		PlanType:     "free",
 		IsActive:     true,
@@ -132,7 +133,7 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 	}
 
 	// Generate tokens
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID, "")
 	if err != nil {
 		return nil, fmt.Errorf(errFailedGenTokens, err)
 	}
@@ -195,6 +196,9 @@ func (s *AuthService) checkAccountLockout(user *models.User, ipAddress, userAgen
 			fmt.Sprintf("account locked for %d more minutes", remainingMinutes))
 		return fmt.Errorf("account is locked due to too many failed login attempts. Try again in %d minutes", remainingMinutes)
 	}
+	if user.LockedUntil != nil {
+		user.LockedUntil, user.FailedLoginAttempts = nil, 0
+	}
 	return nil
 }
 
@@ -248,6 +252,11 @@ func (s *AuthService) lockAccount(user *models.User, now time.Time, lockoutMinut
 
 // handleSuccessfulLogin handles successful login and token generation
 func (s *AuthService) handleSuccessfulLogin(user *models.User, now time.Time, ipAddress, userAgent string) (*models.AuthResponse, error) {
+	// With MFA on, only a correct code clears the failed attempts.
+	if user.MFAEnabled {
+		return s.handleMFARequired(user, ipAddress, userAgent)
+	}
+
 	// Reset failed attempts
 	user.FailedLoginAttempts = 0
 	user.LockedUntil = nil
@@ -255,11 +264,6 @@ func (s *AuthService) handleSuccessfulLogin(user *models.User, now time.Time, ip
 
 	if err := s.db.Save(user).Error; err != nil {
 		fmt.Printf("Warning: Failed to reset failed login count for user %s: %v\n", user.Email, err)
-	}
-
-	// Check if MFA is enabled
-	if user.MFAEnabled {
-		return s.handleMFARequired(user, ipAddress, userAgent)
 	}
 
 	// Generate tokens
@@ -281,7 +285,7 @@ func (s *AuthService) handleMFARequired(user *models.User, ipAddress, userAgent 
 
 // generateAuthResponse generates tokens and creates auth response
 func (s *AuthService) generateAuthResponse(user *models.User, ipAddress, userAgent, auditMessage string) (*models.AuthResponse, error) {
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID, "")
 	if err != nil {
 		return nil, fmt.Errorf(errFailedGenTokens, err)
 	}
@@ -304,9 +308,13 @@ func (s *AuthService) LoginWithMFA(email, password, mfaCode string, ipAddress, u
 		return nil, errors.New(errInvalidCredentials)
 	}
 
+	if err := s.checkAccountLockout(&user, ipAddress, userAgent); err != nil {
+		return nil, err
+	}
+
 	// Verify password
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return nil, errors.New(errInvalidCredentials)
+	if err := s.verifyPassword(&user, password, time.Now(), ipAddress, userAgent); err != nil {
+		return nil, err
 	}
 
 	// Check if MFA is enabled
@@ -321,11 +329,16 @@ func (s *AuthService) LoginWithMFA(email, password, mfaCode string, ipAddress, u
 		return nil, err
 	}
 	if !valid {
+		// Wrong codes count towards the lockout, or they could be guessed.
+		if err := s.handleFailedLogin(&user, time.Now(), ipAddress, userAgent); err.Error() != errInvalidCredentials {
+			return nil, err
+		}
 		return nil, fmt.Errorf("invalid MFA code")
 	}
+	s.db.Model(&user).Updates(map[string]interface{}{"failed_login_attempts": 0, "locked_until": nil, "last_login_success": time.Now()})
 
 	// Generate tokens
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID, "")
 	if err != nil {
 		return nil, fmt.Errorf(errFailedGenTokens, err)
 	}
@@ -349,9 +362,13 @@ func (s *AuthService) LoginWithBackupCode(email, password, backupCode string, ip
 		return nil, errors.New(errInvalidCredentials)
 	}
 
+	if err := s.checkAccountLockout(&user, ipAddress, userAgent); err != nil {
+		return nil, err
+	}
+
 	// Verify password
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return nil, errors.New(errInvalidCredentials)
+	if err := s.verifyPassword(&user, password, time.Now(), ipAddress, userAgent); err != nil {
+		return nil, err
 	}
 
 	// Check if MFA is enabled
@@ -366,11 +383,16 @@ func (s *AuthService) LoginWithBackupCode(email, password, backupCode string, ip
 		return nil, err
 	}
 	if !valid {
+		// Wrong codes count towards the lockout, or they could be guessed.
+		if err := s.handleFailedLogin(&user, time.Now(), ipAddress, userAgent); err.Error() != errInvalidCredentials {
+			return nil, err
+		}
 		return nil, fmt.Errorf("invalid backup code")
 	}
+	s.db.Model(&user).Updates(map[string]interface{}{"failed_login_attempts": 0, "locked_until": nil, "last_login_success": time.Now()})
 
 	// Generate tokens
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(user.ID, "")
 	if err != nil {
 		return nil, fmt.Errorf(errFailedGenTokens, err)
 	}
@@ -401,23 +423,23 @@ func (s *AuthService) RefreshToken(req models.RefreshTokenRequest) (*models.Auth
 		return nil, err
 	}
 
-	// Verify token not revoked
-	if err := s.verifyTokenNotRevoked(req.RefreshToken); err != nil {
-		return nil, err
-	}
-
 	// Get active user
 	user, err := s.getActiveUser(userID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Revoke old tokens and generate new ones
-	if err := s.revokeUserTokens(userID); err != nil {
-		return nil, fmt.Errorf("failed to revoke old tokens: %w", err)
+	// Each refresh token works once. Other devices keep their sessions.
+	session, _ := claims["sid"].(string)
+	res := s.db.Model(&models.AuthToken{}).Where("token = ? AND NOT is_revoked", hashToken(req.RefreshToken)).Update("is_revoked", true)
+	if res.Error != nil {
+		return nil, fmt.Errorf("failed to revoke old token: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, fmt.Errorf("refresh token not found or revoked")
 	}
 
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(userID)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(userID, session)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate new tokens: %w", err)
 	}
@@ -471,15 +493,6 @@ func (s *AuthService) extractUserIDFromClaims(claims jwt.MapClaims) (uuid.UUID, 
 	return userID, nil
 }
 
-// verifyTokenNotRevoked checks if the token has been revoked
-func (s *AuthService) verifyTokenNotRevoked(token string) error {
-	var authToken models.AuthToken
-	if err := s.db.Where("token = ? AND is_revoked = ?", token, false).First(&authToken).Error; err != nil {
-		return fmt.Errorf("refresh token not found or revoked")
-	}
-	return nil
-}
-
 // getActiveUser retrieves an active user by ID
 func (s *AuthService) getActiveUser(userID uuid.UUID) (*models.User, error) {
 	var user models.User
@@ -492,7 +505,7 @@ func (s *AuthService) getActiveUser(userID uuid.UUID) (*models.User, error) {
 // ValidateAPIKey validates an API key and returns the associated user
 func (s *AuthService) ValidateAPIKey(apiKey string) (*models.User, error) {
 	var user models.User
-	if err := s.db.Where("api_key = ? AND is_active = ?", apiKey, true).First(&user).Error; err != nil {
+	if err := s.db.Where("api_key = ? AND is_active = ?", hashToken(apiKey), true).First(&user).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, fmt.Errorf("invalid API key")
 		}
@@ -535,6 +548,14 @@ func (s *AuthService) ValidateJWT(tokenString string) (*models.User, error) {
 		return nil, fmt.Errorf("invalid user ID format")
 	}
 
+	var live int64
+	if err := s.db.Model(&models.AuthToken{}).Where("token = ? AND NOT is_revoked", hashToken(tokenString)).Count(&live).Error; err != nil {
+		return nil, fmt.Errorf("database error: %w", err)
+	}
+	if live == 0 {
+		return nil, fmt.Errorf("token was revoked")
+	}
+
 	var user models.User
 	if err := s.db.Where("id = ? AND is_active = ?", userID, true).First(&user).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -546,17 +567,25 @@ func (s *AuthService) ValidateJWT(tokenString string) (*models.User, error) {
 	return &user, nil
 }
 
-// Logout revokes user tokens
-func (s *AuthService) Logout(userID uuid.UUID) error {
-	return s.revokeUserTokens(userID)
+// Logout ends the session that a token belongs to
+func (s *AuthService) Logout(tokenString string) error {
+	var t models.AuthToken
+	if err := s.db.Where("token = ?", hashToken(tokenString)).Take(&t).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.AuthToken{}).Where("user_id = ? AND session_id = ?", t.UserID, t.SessionID).Update("is_revoked", true).Error
 }
 
 // generateTokenPair generates access and refresh token pair
-func (s *AuthService) generateTokenPair(userID uuid.UUID) (string, string, int64, error) {
+func (s *AuthService) generateTokenPair(userID uuid.UUID, session string) (string, string, int64, error) {
 	conf := config.GetConfig()
 
+	if session == "" {
+		session = uuid.NewString()
+	}
+
 	// Set default expiration if not configured
-	accessExp := 24  // hours
+	accessExp := 1   // hours
 	refreshExp := 30 // days
 
 	if conf.JWTExpirationHours > 0 {
@@ -574,6 +603,8 @@ func (s *AuthService) generateTokenPair(userID uuid.UUID) (string, string, int64
 	accessClaims := jwt.MapClaims{
 		"sub":  userID.String(),
 		"type": "access",
+		"sid":  session,
+		"jti":  uuid.NewString(),
 		"iat":  now.Unix(),
 		"exp":  accessExpiry.Unix(),
 	}
@@ -588,6 +619,8 @@ func (s *AuthService) generateTokenPair(userID uuid.UUID) (string, string, int64
 	refreshClaims := jwt.MapClaims{
 		"sub":  userID.String(),
 		"type": "refresh",
+		"sid":  session,
+		"jti":  uuid.NewString(),
 		"iat":  now.Unix(),
 		"exp":  refreshExpiry.Unix(),
 	}
@@ -603,13 +636,15 @@ func (s *AuthService) generateTokenPair(userID uuid.UUID) (string, string, int64
 		{
 			UserID:    userID,
 			TokenType: "access",
-			Token:     accessTokenString,
+			Token:     hashToken(accessTokenString),
+			SessionID: session,
 			ExpiresAt: accessExpiry,
 		},
 		{
 			UserID:    userID,
 			TokenType: "refresh",
-			Token:     refreshTokenString,
+			Token:     hashToken(refreshTokenString),
+			SessionID: session,
 			ExpiresAt: refreshExpiry,
 		},
 	}

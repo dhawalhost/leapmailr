@@ -52,6 +52,10 @@ func InitDatabase() error {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 
+	if err := runDataMigrations(); err != nil {
+		return fmt.Errorf("failed to migrate data: %w", err)
+	}
+
 	log.Println("Database initialized successfully")
 	return nil
 }
@@ -84,6 +88,14 @@ func runMigrations() error {
 		&models.EmailTracking{},
 		&models.EmailOpenEvent{},
 		&models.EmailClickEvent{},
+		&models.TrackedLink{},
+		// Delivery queue
+		&models.EmailJob{},
+		&models.EmailAttempt{},
+		&models.TemplateRevision{},
+		&models.Form{},
+		&models.AccountToken{},
+		&appliedMigration{},
 	)
 }
 

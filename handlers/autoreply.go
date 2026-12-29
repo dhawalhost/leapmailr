@@ -11,26 +11,26 @@ import (
 
 // CreateAutoReplyHandler creates a new auto-reply configuration
 func CreateAutoReplyHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
-	var req models.AutoReplyConfig
+	var req service.AutoReplyInput
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	req.UserID = user.ID
-	if err := service.CreateAutoReply(&req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	config, err := service.CreateAutoReply(user.ID, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusCreated, req)
+	c.JSON(http.StatusCreated, config)
 }
 
 // GetAutoReplyHandler retrieves a single auto-reply configuration
 func GetAutoReplyHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ID"})
@@ -48,7 +48,7 @@ func GetAutoReplyHandler(c *gin.Context) {
 
 // ListAutoRepliesHandler lists all auto-reply configurations for the user
 func ListAutoRepliesHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	configs, err := service.ListAutoReplies(user.ID)
 	if err != nil {
@@ -64,25 +64,21 @@ func ListAutoRepliesHandler(c *gin.Context) {
 
 // UpdateAutoReplyHandler updates an auto-reply configuration
 func UpdateAutoReplyHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ID"})
 		return
 	}
 
-	var updates map[string]interface{}
+	var updates service.AutoReplyInput
 	if err := c.ShouldBindJSON(&updates); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Prevent updating user_id
-	delete(updates, "user_id")
-	delete(updates, "id")
-
 	if err := service.UpdateAutoReply(id, user.ID, updates); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -91,7 +87,7 @@ func UpdateAutoReplyHandler(c *gin.Context) {
 
 // DeleteAutoReplyHandler deletes an auto-reply configuration
 func DeleteAutoReplyHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ID"})
@@ -99,7 +95,7 @@ func DeleteAutoReplyHandler(c *gin.Context) {
 	}
 
 	if err := service.DeleteAutoReply(id, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -108,7 +104,7 @@ func DeleteAutoReplyHandler(c *gin.Context) {
 
 // GetAutoReplyLogsHandler retrieves logs for auto-replies
 func GetAutoReplyLogsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	// Check if filtering by specific auto-reply config
 	configIDStr := c.Query("config_id")
@@ -141,7 +137,7 @@ func GetAutoReplyLogsHandler(c *gin.Context) {
 
 // TestAutoReplyHandler sends a test auto-reply
 func TestAutoReplyHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ID"})
@@ -149,8 +145,8 @@ func TestAutoReplyHandler(c *gin.Context) {
 	}
 
 	var req struct {
-		TestEmail string            `json:"test_email" binding:"required,email"`
-		Variables map[string]string `json:"variables,omitempty"`
+		TestEmail string                 `json:"test_email" binding:"required,email"`
+		Variables map[string]interface{} `json:"variables,omitempty"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -167,9 +163,9 @@ func TestAutoReplyHandler(c *gin.Context) {
 
 	// Send test auto-reply
 	if err := service.SendAutoReply(config, req.TestEmail, req.Variables); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "test auto-reply sent successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "test auto-reply queued"})
 }

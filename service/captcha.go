@@ -137,6 +137,8 @@ func (s *CaptchaService) DeleteCaptchaConfig(configID, userID uuid.UUID) error {
 	return s.db.Where("id = ? AND user_id = ?", configID, userID).Delete(&models.CaptchaConfig{}).Error
 }
 
+var captchaClient = &http.Client{Timeout: 10 * time.Second}
+
 // Captcha verification endpoints
 const (
 	reCaptchaVerifyURL = "https://www.google.com/recaptcha/api/siteverify"
@@ -161,9 +163,9 @@ type hCaptchaResponse struct {
 }
 
 // VerifyCaptcha checks the validity of a CAPTCHA token against the provider
-func (s *CaptchaService) VerifyCaptcha(token string, configID uuid.UUID) (bool, error) {
+func (s *CaptchaService) VerifyCaptcha(token string, configID, userID uuid.UUID) (bool, error) {
 	var config models.CaptchaConfig
-	if err := s.db.Where("id = ? AND is_active = ?", configID, true).First(&config).Error; err != nil {
+	if err := s.db.Where("id = ? AND user_id = ? AND is_active = ?", configID, userID, true).First(&config).Error; err != nil {
 		return false, fmt.Errorf("active captcha config not found: %w", err)
 	}
 
@@ -183,7 +185,7 @@ func (s *CaptchaService) VerifyCaptcha(token string, configID uuid.UUID) (bool, 
 }
 
 func (s *CaptchaService) verifyReCaptcha(token, secretKey string) (bool, error) {
-	resp, err := http.PostForm(reCaptchaVerifyURL,
+	resp, err := captchaClient.PostForm(reCaptchaVerifyURL,
 		url.Values{"secret": {secretKey}, "response": {token}})
 	if err != nil {
 		return false, fmt.Errorf("failed to post to reCAPTCHA verify endpoint: %w", err)
@@ -199,7 +201,7 @@ func (s *CaptchaService) verifyReCaptcha(token, secretKey string) (bool, error) 
 }
 
 func (s *CaptchaService) verifyHCaptcha(token, secretKey string) (bool, error) {
-	resp, err := http.PostForm(hCaptchaVerifyURL,
+	resp, err := captchaClient.PostForm(hCaptchaVerifyURL,
 		url.Values{"secret": {secretKey}, "response": {token}})
 	if err != nil {
 		return false, fmt.Errorf("failed to post to hCaptcha verify endpoint: %w", err)

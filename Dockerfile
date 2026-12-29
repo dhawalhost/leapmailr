@@ -1,5 +1,5 @@
 # Multi-stage build for LeapMailr Backend
-FROM golang:1.23-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 # Install build dependencies (sorted alphanumerically)
 RUN apk add --no-cache ca-certificates git tzdata

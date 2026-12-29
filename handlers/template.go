@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/service"
@@ -408,4 +409,23 @@ func GetTemplateCategoriesHandler(c *gin.Context) {
 		"status": "success",
 		"data":   categories,
 	})
+}
+
+// RestoreTemplateVersionHandler makes an earlier version current again
+func RestoreTemplateVersionHandler(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	version, err := strconv.Atoi(c.Param("version"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid version"})
+		return
+	}
+	template, err := service.NewTemplateService().RestoreTemplateVersion(id, currentUser(c).ID, version)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": template})
 }

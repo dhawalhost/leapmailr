@@ -50,7 +50,7 @@ func (s *SuppressionService) AddSuppression(req models.CreateSuppressionRequest,
 	}
 
 	// Marshal metadata
-	var metadataJSON string
+	metadataJSON := "{}"
 	if req.Metadata != nil {
 		metadataBytes, err := json.Marshal(req.Metadata)
 		if err != nil {
@@ -83,7 +83,7 @@ func (s *SuppressionService) AddSuppression(req models.CreateSuppressionRequest,
 
 // AddBulkSuppressions adds multiple emails to the suppression list
 func (s *SuppressionService) AddBulkSuppressions(req models.BulkSuppressionRequest, userID uuid.UUID) (int, error) {
-	var metadataJSON string
+	metadataJSON := "{}"
 	if req.Metadata != nil {
 		metadataBytes, err := json.Marshal(req.Metadata)
 		if err != nil {
@@ -206,7 +206,7 @@ func (s *SuppressionService) AddSuppressionFromWebhook(email string, reason mode
 	}
 
 	// Marshal metadata
-	var metadataJSON string
+	metadataJSON := "{}"
 	if metadata != nil {
 		metadataBytes, err := json.Marshal(metadata)
 		if err != nil {

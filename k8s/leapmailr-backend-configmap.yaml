@@ -15,7 +15,14 @@ data:
   DB_SSLMODE: "disable"
   DB_TIMEZONE: "UTC"
 
-  JWT_EXPIRATION_HOURS: "24"
+  # The dashboard's address. Browsers block the dashboard if this is wrong.
+  ALLOWED_ORIGINS: "https://leapmailr.dhawalhost.com"
+  APP_URL: "https://leapmailr.dhawalhost.com"
+  # Your ingress controller's network, so rate limits see real visitor addresses.
+  # Narrow this to your cluster's pod range.
+  TRUSTED_PROXIES: "10.0.0.0/8"
+
+  JWT_EXPIRATION_HOURS: "1"
   JWT_REFRESH_DAYS: "30"
 
   COMPANY_NAME: "LeapMailr"
@@ -23,4 +30,4 @@ data:
   CONTACT_MAIL: "contact@dhawalhost.com"
   LOGO_URL: "https://leapmailr.dhawalhost.com/assets/logo.png"
 
-  RATE_LIMIT: "100"
+  RATE_LIMIT: "300"
