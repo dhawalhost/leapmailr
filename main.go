@@ -165,6 +165,10 @@ func main() {
 			auth.POST("/forgot-password", handlers.ForgotPasswordHandler)
 			auth.POST("/reset-password", handlers.ResetPasswordHandler)
 			auth.POST("/verify-email", handlers.VerifyEmailHandler)
+			auth.GET("/options", handlers.AuthOptionsHandler)
+			auth.GET("/google", handlers.GoogleSignInHandler)
+			auth.GET("/google/callback", handlers.GoogleCallbackHandler)
+			auth.POST("/google/mfa", handlers.GoogleMFAHandler)
 		}
 
 		// EmailJS-compatible routes (with authentication)
@@ -188,6 +192,24 @@ func main() {
 			protected.POST("/auth/logout", handlers.LogoutHandler)
 			protected.POST("/auth/change-password", handlers.RequireSession(), handlers.ChangePasswordHandler)
 			protected.POST("/auth/resend-verification", handlers.RequireSession(), handlers.ResendVerificationHandler)
+
+			// Google account
+			google := protected.Group("/google", handlers.RequireSession())
+			{
+				google.GET("", handlers.GoogleStatusHandler)
+				google.POST("/link", handlers.GoogleLinkHandler)
+				google.DELETE("/link", handlers.GoogleUnlinkHandler)
+			}
+
+			// Backups in the customer's own Google Drive
+			backups := protected.Group("/backups", handlers.RequireSession())
+			{
+				backups.GET("", handlers.BackupStatusHandler)
+				backups.POST("", handlers.BackupNowHandler)
+				backups.POST("/connect", handlers.DriveConnectHandler)
+				backups.DELETE("/connect", handlers.DriveDisconnectHandler)
+				backups.POST("/:id/restore", handlers.BackupRestoreHandler)
+			}
 
 			// Project management
 			projects := protected.Group("/projects")
@@ -330,6 +352,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if service.GoogleEnabled() {
+		go service.NewDriveService().RunScheduled(ctx)
+	}
 	queueDone := make(chan struct{})
 	go func() {
 		defer close(queueDone)

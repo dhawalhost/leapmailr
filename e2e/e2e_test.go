@@ -40,6 +40,7 @@ var (
 	proc   *exec.Cmd
 	good   *mailServer
 	backup *mailServer
+	google *fakeGoogle
 	seq    int
 )
 
@@ -215,7 +216,7 @@ func TestMain(m *testing.M) {
 	if err := build.Run(); err != nil {
 		panic(err)
 	}
-	good, backup = newMailServer(), newMailServer()
+	good, backup, google = newMailServer(), newMailServer(), newFakeGoogle()
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	appPort := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
@@ -225,6 +226,7 @@ func TestMain(m *testing.M) {
 		"JWT_SECRET=e2e-secret-e2e-secret-e2e-secret-e2e", "ENCRYPTION_KEY=a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
 		"ALLOW_PRIVATE_SMTP=true", "RETRY_BASE_SECONDS=0.3", "RATE_LIMIT=100000", "TRUSTED_PROXIES=127.0.0.1",
 		"DEFAULT_SENDER_MAIL=system@example.org", "APP_URL=http://app.test",
+		"GOOGLE_CLIENT_ID=test-client", "GOOGLE_CLIENT_SECRET=test-secret", "GOOGLE_TEST_URL="+google.URL,
 		fmt.Sprintf("SYSTEM_SMTP_URL=smtp://u:p@127.0.0.1:%d?tls=off", good.port))
 	db, _ = sql.Open("postgres", dsn(name))
 	start()

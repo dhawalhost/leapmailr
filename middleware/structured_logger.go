@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/logging"
@@ -15,6 +16,9 @@ func StructuredLogger() gin.HandlerFunc {
 		start := time.Now()
 		path := c.Request.URL.Path
 		query := c.Request.URL.RawQuery
+		if strings.HasSuffix(c.Request.URL.Path, "/google/callback") {
+			query = "" // holds a sign-in code
+		}
 
 		// Generate correlation ID
 		correlationID := uuid.New().String()
