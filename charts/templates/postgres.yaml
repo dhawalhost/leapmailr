@@ -116,33 +116,68 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          {{- if .backup.offsite.enabled }}
+          initContainers:
+            {{- include "leapmailr.dump" (dict "pg" . "user" $user "db" $db) | nindent 12 }}
           containers:
-            - name: backup
-              image: {{ .image }}
+            # Copies any dump that isn't in the bucket yet, so a failed night
+            # catches up. Old ones are deleted only after the copy worked.
+            - name: offsite
+              image: {{ .backup.offsite.image }}
               command: [sh, -ec]
               args:
                 - |
-                  file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
-                  pg_dump -Fc -f "$file.part"
-                  pg_restore --list "$file.part" >/dev/null
-                  mv "$file.part" "$file"
-                  rm -f /backups/*.part
-                  ls -1t /backups/*.dump | tail -n +{{ add1 .backup.keep }} | xargs -r rm -f
-                  ls -lh /backups
+                  rclone copy /backups "r2:$BUCKET" --include 'leapmailr-*.dump' --checksum -v
+                  rclone check /backups "r2:$BUCKET" --include 'leapmailr-*.dump' --one-way
+                  rclone delete "r2:$BUCKET" --include 'leapmailr-*.dump' --min-age {{ .backup.offsite.keepDays }}d -v
               env:
-                - {name: PGHOST, value: leapmailr-db}
-                - {name: PGUSER, value: {{ $user | quote }}}
-                - {name: PGDATABASE, value: {{ $db | quote }}}
-                - name: PGPASSWORD
+                - {name: BUCKET, value: {{ .backup.offsite.bucket | quote }}}
+                - {name: RCLONE_CONFIG_R2_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_R2_PROVIDER, value: Cloudflare}
+                - {name: RCLONE_CONFIG_R2_REGION, value: auto}
+                - {name: RCLONE_CONFIG_R2_NO_CHECK_BUCKET, value: "true"}
+                {{- range $k := list "ENDPOINT" "ACCESS_KEY_ID" "SECRET_ACCESS_KEY" }}
+                - name: RCLONE_CONFIG_R2_{{ $k }}
                   valueFrom:
-                    secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+                    secretKeyRef: {name: {{ $.Values.postgres.backup.offsite.secret }}, key: {{ $k }}}
+                {{- end }}
               securityContext:
                 allowPrivilegeEscalation: false
               volumeMounts:
-                - {name: data, mountPath: /backups, subPath: backups}
+                - {name: data, mountPath: /backups, subPath: backups, readOnly: true}
+          {{- else }}
+          containers:
+            {{- include "leapmailr.dump" (dict "pg" . "user" $user "db" $db) | nindent 12 }}
+          {{- end }}
           volumes:
             - name: data
               persistentVolumeClaim: {claimName: leapmailr-db}
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- define "leapmailr.dump" -}}
+- name: backup
+  image: {{ .pg.image }}
+  command: [sh, -ec]
+  args:
+    - |
+      file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
+      pg_dump -Fc -f "$file.part"
+      pg_restore --list "$file.part" >/dev/null
+      mv "$file.part" "$file"
+      rm -f /backups/*.part
+      ls -1t /backups/*.dump | tail -n +{{ add1 .pg.backup.keep }} | xargs -r rm -f
+      ls -lh /backups
+  env:
+    - {name: PGHOST, value: leapmailr-db}
+    - {name: PGUSER, value: {{ .user | quote }}}
+    - {name: PGDATABASE, value: {{ .db | quote }}}
+    - name: PGPASSWORD
+      valueFrom:
+        secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+  securityContext:
+    allowPrivilegeEscalation: false
+  volumeMounts:
+    - {name: data, mountPath: /backups, subPath: backups}
+{{- end -}}

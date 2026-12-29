@@ -139,7 +139,14 @@ jobs:
               if [ "$TAG_SHA" = "$CIRCLE_SHA1" ]; then
                 echo "Tag $RELEASE_TAG already exists on this commit; continuing."
               else
-                echo "Tag $RELEASE_TAG already exists (points to $TAG_SHA)."
+                CHANGED="$(git diff --name-only "$TAG_SHA" HEAD -- . ':!charts' ':!argocd' ':!k8s' ':!scripts' ':!docs' ':!.circleci' ':!*.md')"
+                if [ -z "$CHANGED" ]; then
+                  echo "Only deployment files changed since $RELEASE_TAG; no new image needed."
+                  echo "RELEASE_TAG=" > /tmp/release.env
+                  exit 0
+                fi
+                echo "Tag $RELEASE_TAG already exists (points to $TAG_SHA), and the app changed since:"
+                echo "$CHANGED"
                 echo "Bump charts/Chart.yaml appVersion to release a new version."
                 exit 1
               fi

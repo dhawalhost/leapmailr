@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Puts LeapMailr's secrets into Vault and lets the cluster read them.
 
-Run on your own machine:  python3 scripts/vault-load.py
+Run on your own machine:
+
+    python3 scripts/vault-load.py           everything the app needs
+    python3 scripts/vault-load.py backup    Cloudflare R2 keys for off-server backups
 
 It asks for a Vault token that may manage policies and sign-in roles. Secrets are
 never printed or written to disk. Safe to run again: keys already in Vault are
@@ -77,10 +80,30 @@ def mail_url(token):
     return getpass.getpass("smtp://user:password@host:587 for account emails (hidden, empty to skip): ").strip()
 
 
+def backup_keys(token):
+    """An R2 token that can only read and write the backup bucket."""
+    print("From Cloudflare: R2 > Manage API tokens > Create (Object Read & Write, bucket leapmailr-backups only).")
+    endpoint = input("S3 endpoint (https://....r2.cloudflarestorage.com): ").strip().rstrip("/")
+    if not (endpoint.startswith("https://") and endpoint.endswith(".r2.cloudflarestorage.com")):
+        sys.exit("That is not an R2 endpoint. Leave out the bucket name.")
+    key = getpass.getpass("Access Key ID (hidden): ").strip()
+    secret = getpass.getpass("Secret Access Key (hidden): ").strip()
+    if len(key) != 32 or len(secret) != 64:
+        sys.exit("Those don't look right: the key ID has 32 characters and the secret has 64.")
+    call(token, "POST", f"secret/data/{APP}/leapmailr-backup",
+         {"data": {"ENDPOINT": endpoint, "ACCESS_KEY_ID": key, "SECRET_ACCESS_KEY": secret}})
+    print("Done. The backup keys are in Vault.")
+
+
 def main():
+    if sys.argv[1:] not in ([], ["backup"]):
+        sys.exit("Usage: vault-load.py [backup]")
     if not ADDR.startswith("https://") and not ADDR.startswith("http://127.0.0.1"):
         sys.exit("VAULT_ADDR must be https.")
     token = os.environ.get("VAULT_TOKEN") or getpass.getpass(f"Vault token for {ADDR} (hidden): ")
+
+    if sys.argv[1:]:
+        return backup_keys(token)
 
     app = stored(token, f"{APP}/leapmailr-backend-secrets")
     kept = bool(app)
