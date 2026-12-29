@@ -882,6 +882,17 @@ func TestSessionsAndPasswords(t *testing.T) {
 	login("Hj3!vKn72#wTgR", 200)
 }
 
+func TestTokenTypesAreNotInterchangeable(t *testing.T) {
+	a := newAccount(t)
+	d := must(t, 200, "POST", "/api/v1/auth/login", M{"email": a.email, "password": password})["data"].(M)
+	access, refresh := d["access_token"].(string), d["refresh_token"].(string)
+	must(t, 401, "GET", "/api/v1/profile", nil, "Authorization", "Bearer "+refresh)
+	must(t, 401, "POST", "/api/v1/auth/refresh", M{"refresh_token": access})
+	must(t, 200, "GET", "/api/v1/profile", nil, "Authorization", "Bearer "+access)
+	must(t, 200, "POST", "/api/v1/auth/refresh", M{"refresh_token": refresh})
+	must(t, 401, "POST", "/api/v1/auth/refresh", M{"refresh_token": refresh})
+}
+
 func TestMFA(t *testing.T) {
 	a := newAccount(t)
 	raw, _ := json.Marshal(a.do(t, 200, "POST", "/api/v1/mfa/setup", M{"password": password}))

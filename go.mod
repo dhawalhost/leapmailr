@@ -1,8 +1,9 @@
 module github.com/dhawalhost/leapmailr
 
-go 1.26.10
+go 1.26.11
 
 require (
+	github.com/dhawalhost/gokit v0.11.0
 	github.com/gin-gonic/gin v1.13.0
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/golang-jwt/jwt/v5 v5.4.0
