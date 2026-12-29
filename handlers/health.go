@@ -14,7 +14,7 @@ var (
 	startTime     time.Time
 	// Application version - should be overridden at build time using -ldflags
 	// Example: go build -ldflags "-X 'github.com/dhawalhost/leapmailr/handlers.appVersion=1.2.3'"
-	appVersion = "0.3.2"
+	appVersion = "0.3.3"
 )
 
 func init() {

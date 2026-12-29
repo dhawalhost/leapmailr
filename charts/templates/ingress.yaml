@@ -7,7 +7,7 @@ metadata:
   name: {{ include "leapmailr.workloadFullname" (list $root $name) }}
   labels:
     {{- include "leapmailr.labels" $root | nindent 4 }}
-    {{- include "leapmailr.selectorLabels" (list $root $name) | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
   annotations:
     {{- $anns := merge (deepCopy ($root.Values.global.ingress.annotations | default dict)) (deepCopy ($w.ingress.annotations | default dict)) -}}
     {{- toYaml $anns | nindent 4 }}

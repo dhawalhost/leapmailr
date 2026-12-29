@@ -30,3 +30,7 @@ go.work
 /k8s/secrets.yaml
 act
 config.env
+
+# Written by scripts/rotate-secrets.sh; holds old secrets
+/secrets/
+/logs/

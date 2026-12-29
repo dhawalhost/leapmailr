@@ -46,6 +46,15 @@ jobs:
       TEST_DB_NAME: leapmailr_test
     steps:
       - checkout
+      - run:
+          name: Check the chart deploys the version it releases
+          command: |
+            set -euo pipefail
+            VERSION="$(awk -F'"' '/^appVersion:/{print $2}' charts/Chart.yaml)"
+            grep -qF "tag: \"v$VERSION\"" charts/values.yaml || {
+              echo "charts/values.yaml must use image tag v$VERSION, the appVersion in charts/Chart.yaml"
+              exit 1
+            }
       - restore_cache:
           keys:
             - go-mod-v1-{{ checksum "go.sum" }}
