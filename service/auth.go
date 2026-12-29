@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dhawalhost/gokit/crypto"
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
@@ -411,14 +412,7 @@ func (s *AuthService) LoginWithBackupCode(email, password, backupCode string, ip
 
 // RefreshToken generates new tokens from refresh token
 func (s *AuthService) RefreshToken(req models.RefreshTokenRequest) (*models.AuthResponse, error) {
-	// Parse and validate refresh token
-	claims, err := s.parseRefreshToken(req.RefreshToken)
-	if err != nil {
-		return nil, err
-	}
-
-	// Extract user ID
-	userID, err := s.extractUserIDFromClaims(claims)
+	userID, stored, err := s.verifyToken(req.RefreshToken, "refresh")
 	if err != nil {
 		return nil, err
 	}
@@ -430,8 +424,7 @@ func (s *AuthService) RefreshToken(req models.RefreshTokenRequest) (*models.Auth
 	}
 
 	// Each refresh token works once. Other devices keep their sessions.
-	session, _ := claims["sid"].(string)
-	res := s.db.Model(&models.AuthToken{}).Where("token = ? AND NOT is_revoked", hashToken(req.RefreshToken)).Update("is_revoked", true)
+	res := s.db.Model(&models.AuthToken{}).Where("token = ? AND NOT is_revoked", stored.Token).Update("is_revoked", true)
 	if res.Error != nil {
 		return nil, fmt.Errorf("failed to revoke old token: %w", res.Error)
 	}
@@ -439,7 +432,7 @@ func (s *AuthService) RefreshToken(req models.RefreshTokenRequest) (*models.Auth
 		return nil, fmt.Errorf("refresh token not found or revoked")
 	}
 
-	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(userID, session)
+	accessToken, refreshToken, expiresIn, err := s.generateTokenPair(userID, stored.SessionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate new tokens: %w", err)
 	}
@@ -452,45 +445,37 @@ func (s *AuthService) RefreshToken(req models.RefreshTokenRequest) (*models.Auth
 	}, nil
 }
 
-// parseRefreshToken parses and validates the JWT refresh token
-func (s *AuthService) parseRefreshToken(tokenString string) (jwt.MapClaims, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method")
-		}
-		return []byte(config.GetConfig().JWTSecret), nil
-	})
-
-	if err != nil || !token.Valid {
-		return nil, fmt.Errorf("invalid refresh token")
+// verifyToken checks a token's signature and expiry, then its stored record,
+// which holds the token's type and session and whether it was revoked.
+func (s *AuthService) verifyToken(tokenString, tokenType string) (uuid.UUID, *models.AuthToken, error) {
+	claims, err := crypto.VerifyHS256(tokenString, []byte(config.GetConfig().JWTSecret))
+	if err != nil {
+		return uuid.Nil, nil, errors.New("invalid token")
+	}
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return uuid.Nil, nil, errors.New("invalid user ID in token")
 	}
 
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return nil, fmt.Errorf("invalid token claims")
+	var stored models.AuthToken
+	err = s.db.Where("token = ? AND token_type = ? AND user_id = ? AND NOT is_revoked", hashToken(tokenString), tokenType, userID).Take(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, nil, errors.New("token was revoked or is the wrong type")
 	}
-
-	return claims, nil
+	if err != nil {
+		return uuid.Nil, nil, fmt.Errorf("database error: %w", err)
+	}
+	return userID, &stored, nil
 }
 
-// extractUserIDFromClaims extracts and validates user ID from JWT claims
-func (s *AuthService) extractUserIDFromClaims(claims jwt.MapClaims) (uuid.UUID, error) {
-	userIDStr, ok := claims["sub"].(string)
-	if !ok {
-		return uuid.Nil, fmt.Errorf("invalid user ID in token")
-	}
-
-	tokenType, ok := claims["type"].(string)
-	if !ok || tokenType != "refresh" {
-		return uuid.Nil, fmt.Errorf("invalid token type")
-	}
-
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("invalid user ID format")
-	}
-
-	return userID, nil
+// signToken creates a signed token. The random ID keeps every token unique.
+func signToken(userID uuid.UUID, issued, expires time.Time) (string, error) {
+	return crypto.SignHS256(crypto.Claims{RegisteredClaims: jwt.RegisteredClaims{
+		Subject:   userID.String(),
+		ID:        uuid.NewString(),
+		IssuedAt:  jwt.NewNumericDate(issued),
+		ExpiresAt: jwt.NewNumericDate(expires),
+	}}, []byte(config.GetConfig().JWTSecret))
 }
 
 // getActiveUser retrieves an active user by ID
@@ -517,43 +502,9 @@ func (s *AuthService) ValidateAPIKey(apiKey string) (*models.User, error) {
 
 // ValidateJWT validates a JWT token and returns the associated user
 func (s *AuthService) ValidateJWT(tokenString string) (*models.User, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method")
-		}
-		return []byte(config.GetConfig().JWTSecret), nil
-	})
-
-	if err != nil || !token.Valid {
-		return nil, fmt.Errorf("invalid token")
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return nil, fmt.Errorf("invalid token claims")
-	}
-
-	userIDStr, ok := claims["sub"].(string)
-	if !ok {
-		return nil, fmt.Errorf("invalid user ID in token")
-	}
-
-	tokenType, ok := claims["type"].(string)
-	if !ok || tokenType != "access" {
-		return nil, fmt.Errorf("invalid token type")
-	}
-
-	userID, err := uuid.Parse(userIDStr)
+	userID, _, err := s.verifyToken(tokenString, "access")
 	if err != nil {
-		return nil, fmt.Errorf("invalid user ID format")
-	}
-
-	var live int64
-	if err := s.db.Model(&models.AuthToken{}).Where("token = ? AND NOT is_revoked", hashToken(tokenString)).Count(&live).Error; err != nil {
-		return nil, fmt.Errorf("database error: %w", err)
-	}
-	if live == 0 {
-		return nil, fmt.Errorf("token was revoked")
+		return nil, err
 	}
 
 	var user models.User
@@ -599,34 +550,11 @@ func (s *AuthService) generateTokenPair(userID uuid.UUID, session string) (strin
 	accessExpiry := now.Add(time.Hour * time.Duration(accessExp))
 	refreshExpiry := now.Add(time.Hour * 24 * time.Duration(refreshExp))
 
-	// Generate access token
-	accessClaims := jwt.MapClaims{
-		"sub":  userID.String(),
-		"type": "access",
-		"sid":  session,
-		"jti":  uuid.NewString(),
-		"iat":  now.Unix(),
-		"exp":  accessExpiry.Unix(),
-	}
-
-	accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
-	accessTokenString, err := accessToken.SignedString([]byte(conf.JWTSecret))
+	accessTokenString, err := signToken(userID, now, accessExpiry)
 	if err != nil {
 		return "", "", 0, err
 	}
-
-	// Generate refresh token
-	refreshClaims := jwt.MapClaims{
-		"sub":  userID.String(),
-		"type": "refresh",
-		"sid":  session,
-		"jti":  uuid.NewString(),
-		"iat":  now.Unix(),
-		"exp":  refreshExpiry.Unix(),
-	}
-
-	refreshToken := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
-	refreshTokenString, err := refreshToken.SignedString([]byte(conf.JWTSecret))
+	refreshTokenString, err := signToken(userID, now, refreshExpiry)
 	if err != nil {
 		return "", "", 0, err
 	}
