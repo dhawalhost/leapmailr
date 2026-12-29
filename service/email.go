@@ -353,7 +353,7 @@ func (s *EmailService) GetEmailHistory(userID uuid.UUID, f models.EmailHistoryFi
 		return nil, 0, err
 	}
 	emails := []models.EmailLog{}
-	err := q.Order("created_at DESC, id").Limit(f.Limit).Offset(f.Offset).Find(&emails).Error
+	err := q.Preload("Attempts", func(db *gorm.DB) *gorm.DB { return db.Order("created_at") }).Order("created_at DESC, id").Limit(f.Limit).Offset(f.Offset).Find(&emails).Error
 	return emails, total, err
 }
 

@@ -194,7 +194,7 @@ func (s *TemplateService) ListTemplates(userID uuid.UUID, filters models.Templat
 
 	// Filter by project ID if provided
 	if filters.ProjectID != nil {
-		query = query.Where("project_id = ?", *filters.ProjectID)
+		query = inProject(query, *filters.ProjectID)
 	}
 
 	// Apply filters
