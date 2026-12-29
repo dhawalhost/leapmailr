@@ -282,6 +282,7 @@ func main() {
 			// Email tracking and analytics
 			tracking := protected.Group("/analytics")
 			{
+				tracking.GET("/overview", handlers.GetOverviewHandler)
 				tracking.GET("/email/:email_id", handlers.GetEmailAnalyticsHandler)
 				tracking.GET("/email/:email_id/events", handlers.GetEmailTrackingEventsHandler)
 				tracking.GET("/campaign/:campaign_id", handlers.GetCampaignAnalyticsHandler)

@@ -437,6 +437,13 @@ func TestSendRendersSafelyAndTracks(t *testing.T) {
 	if an["total_opens"] != 1.0 || an["total_clicks"] != 1.0 {
 		t.Fatalf("analytics %v", an)
 	}
+	o := a.do(t, 200, "GET", "/api/v1/analytics/overview?days=7", nil)["data"].(M)
+	if tot := o["totals"].(M); tot["sent"] != 1.0 || tot["opened"] != 1.0 || tot["clicked"] != 1.0 || len(o["daily"].([]any)) != 1 {
+		t.Fatalf("overview %v", o)
+	}
+	if set := o["setup"].(M); set["service"] != true || set["sent"] != true || set["api_key"] != false {
+		t.Fatalf("setup %v", set)
+	}
 	// Another customer can't see any of it.
 	b := newAccount(t)
 	b.do(t, 404, "GET", "/api/v1/analytics/email/"+e, nil)

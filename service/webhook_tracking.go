@@ -8,7 +8,6 @@ import (
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -185,33 +184,4 @@ func (s *WebhookTrackingService) handleSuppressionEvents(event EmailEvent, email
 	return NewSuppressionService().AddSuppressionFromWebhook(emailLog.ToEmail, reason,
 		map[string]interface{}{"provider": event.Provider, "event": event.Event, "reason": event.Reason, "email_id": emailLog.ID.String()},
 		emailLog.UserID)
-}
-
-// GetEmailStats returns email statistics for a user
-func (s *WebhookTrackingService) GetEmailStats(userID uuid.UUID, startDate, endDate time.Time) (map[string]int64, error) {
-	stats := make(map[string]int64)
-
-	query := s.db.Model(&models.EmailLog{}).Where("user_id = ?", userID)
-	if !startDate.IsZero() {
-		query = query.Where("created_at >= ?", startDate)
-	}
-	if !endDate.IsZero() {
-		query = query.Where("created_at <= ?", endDate)
-	}
-
-	// Count by status
-	var results []struct {
-		Status string
-		Count  int64
-	}
-
-	if err := query.Select("status, COUNT(*) as count").Group("status").Find(&results).Error; err != nil {
-		return nil, fmt.Errorf("failed to get email stats: %w", err)
-	}
-
-	for _, r := range results {
-		stats[r.Status] = r.Count
-	}
-
-	return stats, nil
 }
