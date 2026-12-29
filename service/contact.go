@@ -44,11 +44,9 @@ func CreateContact(req models.CreateContactRequest, userID uuid.UUID) (*models.C
 
 		// Merge metadata
 		if len(req.Metadata) > 0 {
-			var existingMeta map[string]string
+			existingMeta := map[string]string{}
 			if existingContact.Metadata != "" {
 				_ = json.Unmarshal([]byte(existingContact.Metadata), &existingMeta)
-			} else {
-				existingMeta = make(map[string]string)
 			}
 			for k, v := range req.Metadata {
 				existingMeta[k] = v
@@ -91,7 +89,7 @@ func CreateContact(req models.CreateContactRequest, userID uuid.UUID) (*models.C
 		source = "manual"
 	}
 
-	var metadataJSON, tagsJSON string
+	metadataJSON, tagsJSON := "{}", "[]"
 	if len(req.Metadata) > 0 {
 		metaBytes, _ := json.Marshal(req.Metadata)
 		metadataJSON = string(metaBytes)

@@ -2,14 +2,12 @@ package service
 
 import (
 	"errors"
-	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // CreateAutoReply creates a new auto-reply configuration
@@ -88,14 +86,14 @@ func GetActiveAutoReplyForService(userID uuid.UUID, serviceID uuid.UUID, isFormS
 
 	// If serviceID is provided, prioritize service-specific auto-reply
 	if serviceID != uuid.Nil {
-		err := query.Where("email_service_id = ?", serviceID).First(&config).Error
+		err := query.Session(&gorm.Session{}).Where("email_service_id = ?", serviceID).First(&config).Error
 		if err == nil {
 			return &config, nil
 		}
 	}
 
 	// Fall back to global auto-reply (no specific service)
-	err := query.Where("email_service_id = ?", uuid.Nil).First(&config).Error
+	err := query.Session(&gorm.Session{}).Where("email_service_id = ?", uuid.Nil).First(&config).Error
 	if err != nil {
 		return nil, err
 	}
@@ -103,109 +101,36 @@ func GetActiveAutoReplyForService(userID uuid.UUID, serviceID uuid.UUID, isFormS
 	return &config, nil
 }
 
-// SendAutoReply sends an automatic reply to the specified recipient
-func SendAutoReply(config *models.AutoReplyConfig, recipientEmail string, variables map[string]string) error {
-	// Build the auto-reply email
-	subject := config.Subject
-	body := config.Body
-
-	// Replace variables in subject and body if enabled
-	if config.IncludeVariables && variables != nil {
-		subject = replaceVariables(subject, variables)
-		body = replaceVariables(body, variables)
-	}
-
-	// Apply delay if configured
-	if config.DelaySeconds > 0 {
-		time.Sleep(time.Duration(config.DelaySeconds) * time.Second)
-	}
-
-	// Create a temporary template for the auto-reply
-	tempTemplate := models.Template{
-		UserID:      &config.UserID,
-		Name:        "Auto-Reply: " + config.Name,
-		Subject:     subject,
-		HTMLContent: body,
-		TextContent: body,
-	}
-
-	// Create the template in database (we'll delete it after sending)
-	if err := database.DB.Create(&tempTemplate).Error; err != nil {
-		return fmt.Errorf("failed to create temporary template: %w", err)
-	}
-	defer database.DB.Delete(&tempTemplate) // Clean up temp template
-
-	// Convert string map to interface map for TemplateParams
-	templateParams := make(map[string]interface{})
-	for k, v := range variables {
-		templateParams[k] = v
-	}
-
-	// Create email request
-	serviceID := config.EmailServiceID
-	req := models.EmailRequest{
-		TemplateID:     tempTemplate.ID,
-		ServiceID:      &serviceID,
-		ToEmail:        recipientEmail,
-		Subject:        subject,
-		TemplateParams: templateParams,
-	}
-
-	if config.FromEmail != "" {
-		req.FromEmail = config.FromEmail
-	}
-	if config.FromName != "" {
-		req.FromName = config.FromName
-	}
-
-	// Send the email using the existing email service
-	emailSvc := NewEmailService()
-	_, err := emailSvc.SendEmail(req, config.UserID)
-
-	// Log the auto-reply
-	logEntry := &models.AutoReplyLog{
-		AutoReplyID:    config.ID,
-		UserID:         config.UserID,
-		RecipientEmail: recipientEmail,
-		Subject:        subject,
-		SentAt:         time.Now(),
-	}
-
+// SendAutoReply queues an automatic reply to the recipient.
+func SendAutoReply(config *models.AutoReplyConfig, recipient string, vars map[string]interface{}) error {
+	suppressed, _, err := NewSuppressionService().IsEmailSuppressed(recipient, config.UserID)
 	if err != nil {
-		logEntry.Status = "failed"
-		logEntry.ErrorMessage = err.Error()
-		database.DB.Create(logEntry)
 		return err
 	}
-
-	logEntry.Status = "sent"
-	database.DB.Create(logEntry)
-
-	return nil
-}
-
-// replaceVariables replaces {{variable}} placeholders in the text with actual values
-func replaceVariables(text string, variables map[string]string) string {
-	if variables == nil {
-		return text
+	if suppressed {
+		return nil
 	}
+	emails := NewEmailService()
+	svc, err := emails.sendingService(&config.EmailServiceID, nil, config.UserID)
+	if err != nil {
+		return err
+	}
+	t := models.Template{Subject: config.Subject, HTMLContent: config.Body}
+	if !config.IncludeVariables {
+		vars = nil
+	}
+	_, err = emails.enqueue(draft{userID: config.UserID, template: t, service: svc, params: vars, toEmail: recipient,
+		fromEmail: config.FromEmail, fromName: config.FromName, replyTo: config.ReplyTo,
+		delay: time.Duration(config.DelaySeconds) * time.Second, metadata: `{"auto_reply": true}`})
 
-	// Pattern to match {{variable}}
-	re := regexp.MustCompile(`\{\{([^}]+)\}\}`)
-
-	result := re.ReplaceAllStringFunc(text, func(match string) string {
-		// Extract variable name
-		varName := strings.Trim(match, "{}")
-		varName = strings.TrimSpace(varName)
-
-		// Replace with value if exists, otherwise keep placeholder
-		if value, exists := variables[varName]; exists {
-			return value
-		}
-		return match
-	})
-
-	return result
+	entry := &models.AutoReplyLog{AutoReplyID: config.ID, UserID: config.UserID, RecipientEmail: recipient,
+		Subject: config.Subject, Status: "queued", SentAt: time.Now()}
+	if err != nil {
+		entry.Status, entry.ErrorMessage = "failed", err.Error()
+	}
+	database.DB.Create(entry)
+	wakeQueue()
+	return err
 }
 
 // GetAutoReplyLogs retrieves auto-reply logs for a user
@@ -224,7 +149,7 @@ func GetAutoReplyLogs(userID uuid.UUID, limit int) ([]models.AutoReplyLog, error
 // GetAutoReplyLogsByConfig retrieves logs for a specific auto-reply configuration
 func GetAutoReplyLogsByConfig(configID uuid.UUID, userID uuid.UUID, limit int) ([]models.AutoReplyLog, error) {
 	var logs []models.AutoReplyLog
-	query := database.DB.Where("autoreply_id = ? AND user_id = ?", configID, userID).Order("created_at DESC")
+	query := database.DB.Where("auto_reply_id = ? AND user_id = ?", configID, userID).Order("created_at DESC")
 
 	if limit > 0 {
 		query = query.Limit(limit)

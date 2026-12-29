@@ -11,6 +11,7 @@ import (
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // GenerateAPIKeyPair creates a new public/private key pair for a user
@@ -49,7 +50,7 @@ func GenerateAPIKeyPair(req models.CreateAPIKeyPairRequest, userID uuid.UUID) (*
 		Name:        req.Name,
 		Description: req.Description,
 		PublicKey:   publicKey,
-		PrivateKey:  privateKey,
+		PrivateKey:  hashToken(privateKey),
 		Permissions: permissionsJSON,
 		IsActive:    true,
 		RateLimit:   rateLimit,
@@ -60,7 +61,9 @@ func GenerateAPIKeyPair(req models.CreateAPIKeyPairRequest, userID uuid.UUID) (*
 		return nil, fmt.Errorf("failed to create API key pair: %w", err)
 	}
 
-	return toAPIKeyPairResponse(&keyPair, true), nil
+	response := toAPIKeyPairResponse(&keyPair)
+	response.PrivateKey = privateKey
+	return response, nil
 }
 
 // ListAPIKeyPairs retrieves all API key pairs for a user
@@ -73,7 +76,7 @@ func ListAPIKeyPairs(userID uuid.UUID) ([]models.APIKeyPairResponse, error) {
 
 	responses := make([]models.APIKeyPairResponse, len(keyPairs))
 	for i, kp := range keyPairs {
-		responses[i] = *toAPIKeyPairResponse(&kp, false) // Don't include private key in list
+		responses[i] = *toAPIKeyPairResponse(&kp) // Don't include private key in list
 	}
 
 	return responses, nil
@@ -87,7 +90,7 @@ func GetAPIKeyPair(keyID uuid.UUID, userID uuid.UUID) (*models.APIKeyPairRespons
 		return nil, err
 	}
 
-	return toAPIKeyPairResponse(&keyPair, false), nil
+	return toAPIKeyPairResponse(&keyPair), nil
 }
 
 // UpdateAPIKeyPair updates an existing API key pair
@@ -177,51 +180,48 @@ func RotateAPIKeyPair(keyID uuid.UUID, userID uuid.UUID) (*models.APIKeyPairResp
 	}
 
 	// Update the key pair
-	keyPair.PrivateKey = newPrivateKey
-	if err := database.DB.Save(&keyPair).Error; err != nil {
+	if err := database.DB.Model(&keyPair).Update("private_key", hashToken(newPrivateKey)).Error; err != nil {
 		return nil, fmt.Errorf("failed to update API key pair: %w", err)
 	}
 
-	return toAPIKeyPairResponse(&keyPair, true), nil
+	response := toAPIKeyPairResponse(&keyPair)
+	response.PrivateKey = newPrivateKey
+	return response, nil
 }
 
-// ValidateAPIKeyPair validates a public/private key pair
-func ValidateAPIKeyPair(publicKey, privateKey string) (*models.APIKeyPair, error) {
+// ValidatePrivateKey returns the active key pair for a private key. publicKey
+// is optional; when given it must match.
+func ValidatePrivateKey(privateKey, publicKey string) (*models.APIKeyPair, error) {
 	var keyPair models.APIKeyPair
-	err := database.DB.Where("public_key = ? AND private_key = ? AND is_active = ?", publicKey, privateKey, true).First(&keyPair).Error
-	if err != nil {
+	q := database.DB.Where("private_key = ? AND is_active", hashToken(privateKey))
+	if publicKey != "" {
+		q = q.Where("public_key = ?", publicKey)
+	}
+	if err := q.Take(&keyPair).Error; err != nil {
 		return nil, errors.New("invalid or inactive API key")
 	}
-
-	// Check if expired
 	if keyPair.ExpiresAt != nil && keyPair.ExpiresAt.Before(time.Now()) {
 		return nil, errors.New("API key has expired")
 	}
-
-	// Update last used timestamp and usage count
-	now := time.Now()
-	database.DB.Model(&keyPair).Updates(map[string]interface{}{
-		"last_used_at": now,
-		"usage_count":  keyPair.UsageCount + 1,
-	})
-
+	database.DB.Model(&models.APIKeyPair{}).Where("id = ?", keyPair.ID).Updates(map[string]interface{}{
+		"last_used_at": time.Now(), "usage_count": gorm.Expr("usage_count + 1")})
 	return &keyPair, nil
 }
 
-// ValidatePublicKey validates just the public key (for public operations)
-func ValidatePublicKey(publicKey string) (*models.APIKeyPair, error) {
-	var keyPair models.APIKeyPair
-	err := database.DB.Where("public_key = ? AND is_active = ?", publicKey, true).First(&keyPair).Error
-	if err != nil {
-		return nil, errors.New("invalid or inactive API key")
+// KeyAllows checks a key's permissions. An empty list allows everything a key
+// can do; "send" limits it to sending.
+func KeyAllows(kp *models.APIKeyPair, permission string) bool {
+	var list []string
+	_ = json.Unmarshal([]byte(kp.Permissions), &list)
+	if len(list) == 0 {
+		return true
 	}
-
-	// Check if expired
-	if keyPair.ExpiresAt != nil && keyPair.ExpiresAt.Before(time.Now()) {
-		return nil, errors.New("API key has expired")
+	for _, p := range list {
+		if p == permission || p == "full" {
+			return true
+		}
 	}
-
-	return &keyPair, nil
+	return false
 }
 
 // LogAPIKeyUsage logs API key usage
@@ -272,7 +272,7 @@ func generateKey(prefix string) (string, error) {
 	return prefix + encoded[:40], nil // Limit to 40 chars after prefix
 }
 
-func toAPIKeyPairResponse(kp *models.APIKeyPair, includePrivateKey bool) *models.APIKeyPairResponse {
+func toAPIKeyPairResponse(kp *models.APIKeyPair) *models.APIKeyPairResponse {
 	var permissions []string
 	if kp.Permissions != "" {
 		_ = json.Unmarshal([]byte(kp.Permissions), &permissions)
@@ -292,10 +292,6 @@ func toAPIKeyPairResponse(kp *models.APIKeyPair, includePrivateKey bool) *models
 		CreatedAt:   kp.CreatedAt,
 		UpdatedAt:   kp.UpdatedAt,
 		RevokedAt:   kp.RevokedAt,
-	}
-
-	if includePrivateKey {
-		response.PrivateKey = kp.PrivateKey
 	}
 
 	return response

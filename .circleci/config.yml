@@ -3,7 +3,7 @@ version: 2.1
 executors:
   go:
     docker:
-      - image: cimg/go:1.23
+      - image: cimg/go:1.26
       - image: postgres:15-alpine
         environment:
           POSTGRES_DB: leapmailr_test
@@ -39,10 +39,11 @@ jobs:
       DB_PASSWORD: testpass123
       DB_NAME: leapmailr_test
       DB_SSLMODE: disable
-      ENCRYPTION_KEY: test-encryption-key-32-chars!!
-      JWT_SECRET: test-jwt-secret-key
-      ENV_MODE: test
-      PORT: 8080
+      # Turns on the end-to-end tests in e2e/
+      TEST_DB_PORT: 5432
+      TEST_DB_USER: leapmailr
+      TEST_DB_PASSWORD: testpass123
+      TEST_DB_NAME: leapmailr_test
     steps:
       - checkout
       - restore_cache:
@@ -75,10 +76,13 @@ jobs:
           name: golangci-lint
           command: |
             set -euo pipefail
-            curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.7.2
+            curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.12.2
             
             golangci-lint version
             golangci-lint run ./...
+      - run:
+          name: Vulnerability scan
+          command: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run:
           name: Test
           command: go test -v -race -coverprofile=coverage.out ./...
@@ -171,7 +175,7 @@ jobs:
             IMAGE="ghcr.io/${OWNER}/leapmailr"
             docker buildx build \
               --platform linux/amd64,linux/arm64 \
-              --build-arg GO_VERSION=1.23 \
+              --build-arg GO_VERSION=1.26 \
               -t "$IMAGE:$RELEASE_TAG" \
               -t "$IMAGE:sha-$SHORT_SHA" \
               --push \

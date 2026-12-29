@@ -2,8 +2,11 @@ package service
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"time"
@@ -19,6 +22,8 @@ const (
 	htmlCloseBodyTag = "</body>"
 )
 
+var hrefAttribute = regexp.MustCompile(`(?i)(\s)href=(?:"([^"]+)"|'([^']+)')`)
+
 // EmailTrackingService handles email open and click tracking
 type EmailTrackingService struct {
 	db *gorm.DB
@@ -31,107 +36,40 @@ func NewEmailTrackingService() *EmailTrackingService {
 	}
 }
 
-// CreateTracking creates a tracking record for an email
-func (s *EmailTrackingService) CreateTracking(emailLogID uuid.UUID) (*models.EmailTracking, error) {
-	// Generate unique tracking pixel ID
-	trackingPixelID, err := generateTrackingID()
+// AddTracking stores a tracking record for an email and returns its HTML with
+// an open pixel and tracked links.
+func (s *EmailTrackingService) AddTracking(emailLogID uuid.UUID, htmlContent, baseURL string) (string, error) {
+	pixelID, err := generateTrackingID()
 	if err != nil {
-		return nil, err
+		return "", err
+	}
+	if err := s.db.Create(&models.EmailTracking{EmailLogID: emailLogID, TrackingPixelID: pixelID}).Error; err != nil {
+		return "", err
 	}
 
-	tracking := &models.EmailTracking{
-		EmailLogID:      emailLogID,
-		TrackingPixelID: trackingPixelID,
-		OpenCount:       0,
-		UniqueOpens:     0,
-	}
-
-	if err := s.db.Create(tracking).Error; err != nil {
-		return nil, err
-	}
-
-	return tracking, nil
-}
-
-// InjectTrackingPixel injects a tracking pixel into HTML email content
-func (s *EmailTrackingService) InjectTrackingPixel(htmlContent string, trackingPixelID string, baseURL string) string {
-	// Create tracking pixel URL
-	trackingPixelURL := fmt.Sprintf("%s/api/v1/track/open/%s", baseURL, trackingPixelID)
-
-	// Tracking pixel HTML (1x1 transparent GIF)
-	trackingPixel := fmt.Sprintf(`<img src="%s" alt="" width="1" height="1" style="display:block;border:0;outline:none;text-decoration:none;" />`, trackingPixelURL)
-
-	// Try to inject before closing body tag
-	if strings.Contains(htmlContent, htmlCloseBodyTag) {
-		return strings.Replace(htmlContent, htmlCloseBodyTag, trackingPixel+htmlCloseBodyTag, 1)
-	}
-
-	// If no body tag, append to end
-	return htmlContent + trackingPixel
-}
-
-// InjectLinkTracking replaces all links in HTML with tracked links
-// SECURITY: Stores all tracked URLs in database to prevent open redirect vulnerabilities
-func (s *EmailTrackingService) InjectLinkTracking(htmlContent string, trackingPixelID string, baseURL string) string {
-	linkRegex := regexp.MustCompile(`href=["']([^"']+)["']`)
-
-	replacedContent := linkRegex.ReplaceAllStringFunc(htmlContent, func(match string) string {
-		return s.processLinkForTracking(match, trackingPixelID, baseURL)
+	links := map[string]string{}
+	htmlContent = hrefAttribute.ReplaceAllStringFunc(htmlContent, func(match string) string {
+		m := hrefAttribute.FindStringSubmatch(match)
+		target := html.UnescapeString(m[2] + m[3])
+		lower := strings.ToLower(target)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") || strings.HasPrefix(target, baseURL+"/api/v1/") {
+			return match
+		}
+		id := generateLinkID(target)
+		links[id] = target
+		return fmt.Sprintf(`%shref="%s/api/v1/track/click/%s/%s"`, m[1], baseURL, pixelID, id)
 	})
-
-	return replacedContent
-}
-
-// processLinkForTracking processes a single link for tracking injection
-func (s *EmailTrackingService) processLinkForTracking(match, trackingPixelID, baseURL string) string {
-	// Extract the URL
-	originalURL := extractURLFromMatch(match)
-	if originalURL == "" {
-		return match
+	for id, target := range links {
+		if err := s.db.Create(&models.TrackedLink{TrackingPixelID: pixelID, LinkID: id, OriginalURL: target}).Error; err != nil {
+			return "", err
+		}
 	}
 
-	// Skip tracking for special links
-	if shouldSkipTracking(originalURL) {
-		return match
+	pixel := fmt.Sprintf(`<img src="%s/api/v1/track/open/%s" alt="" width="1" height="1" style="display:block;border:0" />`, baseURL, pixelID)
+	if i := strings.LastIndex(strings.ToLower(htmlContent), htmlCloseBodyTag); i >= 0 {
+		return htmlContent[:i] + pixel + htmlContent[i:], nil
 	}
-
-	// Store tracked link and create tracking URL
-	linkID := generateLinkID(originalURL)
-	s.storeTrackedLink(trackingPixelID, linkID, originalURL)
-	trackingURL := buildTrackingURL(baseURL, trackingPixelID, linkID)
-
-	return fmt.Sprintf(`href="%s"`, trackingURL)
-}
-
-// extractURLFromMatch extracts URL from href attribute match
-func extractURLFromMatch(match string) string {
-	urlMatch := regexp.MustCompile(`href=["']([^"']+)["']`).FindStringSubmatch(match)
-	if len(urlMatch) < 2 {
-		return ""
-	}
-	return urlMatch[1]
-}
-
-// shouldSkipTracking determines if a link should skip tracking
-func shouldSkipTracking(url string) bool {
-	return strings.HasPrefix(url, "#") ||
-		strings.Contains(url, "/track/open/") ||
-		strings.Contains(url, "/track/click/")
-}
-
-// storeTrackedLink stores a tracked link in the database
-func (s *EmailTrackingService) storeTrackedLink(trackingPixelID, linkID, originalURL string) {
-	trackedLink := models.TrackedLink{
-		TrackingPixelID: trackingPixelID,
-		LinkID:          linkID,
-		OriginalURL:     originalURL,
-	}
-	s.db.Create(&trackedLink)
-}
-
-// buildTrackingURL creates the tracking URL
-func buildTrackingURL(baseURL, trackingPixelID, linkID string) string {
-	return fmt.Sprintf("%s/api/v1/track/click/%s/%s", baseURL, trackingPixelID, linkID)
+	return htmlContent + pixel, nil
 }
 
 // RecordOpen records an email open event
@@ -169,7 +107,7 @@ func (s *EmailTrackingService) RecordOpen(trackingPixelID string, ipAddress stri
 
 	// Update tracking record
 	updates := map[string]interface{}{
-		"open_count":     tracking.OpenCount + 1,
+		"open_count":     gorm.Expr("open_count + 1"),
 		"last_opened_at": now,
 	}
 
@@ -178,7 +116,7 @@ func (s *EmailTrackingService) RecordOpen(trackingPixelID string, ipAddress stri
 	}
 
 	if isUnique {
-		updates["unique_opens"] = tracking.UniqueOpens + 1
+		updates["unique_opens"] = gorm.Expr("unique_opens + 1")
 	}
 
 	if err := s.db.Model(&tracking).Updates(updates).Error; err != nil {
@@ -265,7 +203,10 @@ func (s *EmailTrackingService) GetTrackedLinkURL(trackingPixelID string, linkID 
 }
 
 // GetAnalytics retrieves analytics for a specific email
-func (s *EmailTrackingService) GetAnalytics(emailLogID uuid.UUID) (*models.EmailTrackingAnalytics, error) {
+func (s *EmailTrackingService) GetAnalytics(emailLogID, userID uuid.UUID) (*models.EmailTrackingAnalytics, error) {
+	if _, err := NewEmailService().GetEmailStatus(emailLogID, userID); err != nil {
+		return nil, err
+	}
 	var tracking models.EmailTracking
 	if err := s.db.Where("email_log_id = ?", emailLogID).
 		Preload("OpenEvents").
@@ -331,7 +272,7 @@ func (s *EmailTrackingService) calculateClickStats(analytics *models.EmailTracki
 	analytics.LastClickedAt = lastClickedAt
 
 	// Calculate rates
-	if analytics.TotalOpens > 0 {
+	if analytics.UniqueOpens > 0 {
 		analytics.OpenRate = 100.0 // Email sent, so 100% if opened
 		analytics.ClickRate = float64(analytics.UniqueClicks) / float64(analytics.UniqueOpens) * 100.0
 		analytics.ClickToOpenRate = float64(analytics.UniqueClicks) / float64(analytics.UniqueOpens) * 100.0
@@ -349,6 +290,45 @@ func (s *EmailTrackingService) calculateDeviceBreakdown(analytics *models.EmailT
 	}
 }
 
+// GetEvents returns the opens and clicks of one of the user's emails.
+func (s *EmailTrackingService) GetEvents(emailLogID, userID uuid.UUID) ([]models.EmailOpenEvent, []models.EmailClickEvent, error) {
+	opens, clicks := []models.EmailOpenEvent{}, []models.EmailClickEvent{}
+	if _, err := NewEmailService().GetEmailStatus(emailLogID, userID); err != nil {
+		return opens, clicks, err
+	}
+	ids := s.db.Model(&models.EmailTracking{}).Select("id").Where("email_log_id = ?", emailLogID)
+	if err := s.db.Where("tracking_id IN (?)", ids).Order("opened_at DESC").Limit(500).Find(&opens).Error; err != nil {
+		return opens, clicks, err
+	}
+	err := s.db.Where("tracking_id IN (?)", ids).Order("clicked_at DESC").Limit(500).Find(&clicks).Error
+	return opens, clicks, err
+}
+
+// GetCampaignAnalytics summarises one bulk send.
+func (s *EmailTrackingService) GetCampaignAnalytics(batchID, userID uuid.UUID) (*models.CampaignTrackingAnalytics, error) {
+	var n struct{ Total, Accepted, Delivered, Opened, Clicked, Bounced, Failed int }
+	err := s.db.Model(&models.EmailLog{}).Select(`COUNT(*) AS total, COUNT(sent_at) AS accepted, COUNT(delivered_at) AS delivered,
+		COUNT(opened_at) AS opened, COUNT(clicked_at) AS clicked,
+		COUNT(*) FILTER (WHERE status = 'bounced') AS bounced, COUNT(*) FILTER (WHERE status = 'failed') AS failed`).
+		Where("batch_id = ? AND user_id = ?", batchID, userID).Scan(&n).Error
+	if err != nil {
+		return nil, err
+	}
+	if n.Total == 0 {
+		return nil, ErrNotFound
+	}
+	percent := func(part, whole int) float64 {
+		if whole == 0 {
+			return 0
+		}
+		return float64(part) / float64(whole) * 100
+	}
+	return &models.CampaignTrackingAnalytics{CampaignID: batchID.String(), TotalSent: n.Accepted, TotalDelivered: n.Delivered,
+		TotalOpened: n.Opened, TotalClicked: n.Clicked, TotalBounced: n.Bounced, TotalFailed: n.Failed,
+		OpenRate: percent(n.Opened, n.Accepted), ClickRate: percent(n.Clicked, n.Accepted), BounceRate: percent(n.Bounced, n.Accepted),
+		DeliveryRate: percent(n.Delivered, n.Accepted), ClickToOpenRate: percent(n.Clicked, n.Opened)}, nil
+}
+
 // Helper functions
 
 // generateTrackingID generates a unique tracking ID
@@ -357,17 +337,13 @@ func generateTrackingID() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return base64.URLEncoding.EncodeToString(b), nil
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // generateLinkID generates a deterministic ID for a link
 func generateLinkID(url string) string {
-	// Simple hash of URL
-	hash := 0
-	for _, c := range url {
-		hash = 31*hash + int(c)
-	}
-	return fmt.Sprintf("link_%d", hash)
+	sum := sha256.Sum256([]byte(url))
+	return hex.EncodeToString(sum[:12])
 }
 
 // parseDevice determines device type from user agent

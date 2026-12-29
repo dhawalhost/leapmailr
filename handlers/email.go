@@ -1,352 +1,141 @@
 package handlers
 
 import (
+	"html/template"
 	"net/http"
 
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/service"
+	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
-// SendEmailHandler handles single email sending via new API
+// SendEmailHandler queues one email. Send an Idempotency-Key header to make
+// retries safe.
 func SendEmailHandler(c *gin.Context) {
-	user, err := GetUserFromContext(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Authentication required",
-		})
-		return
-	}
-
 	var req models.EmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid request data",
-			"details": err.Error(),
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data", "details": err.Error()})
 		return
 	}
-
-	emailService := service.NewEmailService()
-	emailLog, err := emailService.SendEmail(req, user.ID)
+	if key := c.GetHeader("Idempotency-Key"); key != "" {
+		if len(key) > 255 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Idempotency-Key is too long"})
+			return
+		}
+		req.IdempotencyKey = key
+	}
+	email, err := service.NewEmailService().SendEmail(req, currentUser(c).ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to send email",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
-
-	// Check for and send auto-reply if configured
-	if emailLog.Status == "sent" && req.ToEmail != "" {
-		// Try to get active auto-reply for this service
-		serviceIDForAutoReply := uuid.Nil
-		if req.ServiceID != nil {
-			serviceIDForAutoReply = *req.ServiceID
-		}
-
-		autoReplyConfig, err := service.GetActiveAutoReplyForService(user.ID, serviceIDForAutoReply, false) // false = API send, not form
-		if err == nil && autoReplyConfig != nil {
-			// Send auto-reply asynchronously
-			go func() {
-				// Convert template params to string map
-				variables := make(map[string]string)
-				for k, v := range req.TemplateParams {
-					if str, ok := v.(string); ok {
-						variables[k] = str
-					}
-				}
-				_ = service.SendAutoReply(autoReplyConfig, req.ToEmail, variables)
-			}()
-		}
-	}
-
-	c.JSON(http.StatusOK, gin.H{
+	c.JSON(http.StatusAccepted, gin.H{
 		"status":  "success",
-		"message": "Email sent successfully",
-		"data": gin.H{
-			"email_id": emailLog.ID,
-			"status":   emailLog.Status,
-		},
+		"message": "Email accepted for delivery",
+		"data":    gin.H{"email_id": email.ID, "status": email.Status},
 	})
 }
 
-// SendBulkEmailHandler handles bulk email sending
+// SendBulkEmailHandler queues one email per recipient
 func SendBulkEmailHandler(c *gin.Context) {
-	user, err := GetUserFromContext(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Authentication required",
-		})
-		return
-	}
-
 	var req models.BulkEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid request data",
-			"details": err.Error(),
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data", "details": err.Error()})
 		return
 	}
-
-	emailService := service.NewEmailService()
-	emailLogs, err := emailService.SendBulkEmail(req, user.ID)
+	result, err := service.NewEmailService().SendBulkEmail(req, currentUser(c).ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to send bulk emails",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
+	ids := make([]uuid.UUID, len(result.Emails))
+	for i, e := range result.Emails {
+		ids[i] = e.ID
+	}
+	c.JSON(http.StatusAccepted, gin.H{
 		"status":  "success",
-		"message": "Bulk emails queued successfully",
-		"data": gin.H{
-			"total_emails": len(emailLogs),
-			"email_ids":    extractEmailIDs(emailLogs),
-		},
+		"message": "Bulk emails accepted for delivery",
+		"data":    gin.H{"batch_id": result.BatchID, "total_emails": len(ids), "email_ids": ids, "skipped": result.Skipped},
 	})
 }
 
-// SendFormHandler handles form-based email sending (EmailJS compatibility)
-func SendFormHandler(c *gin.Context) {
-	// This endpoint maintains compatibility with EmailJS-style requests
-	var formData map[string]interface{}
-	if err := c.ShouldBindJSON(&formData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid form data",
-		})
+// CancelEmailHandler cancels a scheduled or waiting email
+func CancelEmailHandler(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
 		return
 	}
-
-	// Extract required fields
-	serviceID, _ := formData["service_id"].(string)
-	templateID, _ := formData["template_id"].(string)
-	userID, _ := formData["user_id"].(string) // This is actually the API key
-	templateParams, _ := formData["template_params"].(map[string]interface{})
-	captchaToken, _ := formData["captcha_token"].(string)
-	captchaConfigID, _ := formData["captcha_config_id"].(string)
-
-	if templateID == "" || userID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Missing required parameters",
-		})
+	if err := service.NewEmailService().CancelEmail(id, currentUser(c).ID); err != nil {
+		respondError(c, err)
 		return
 	}
-
-	// Validate CAPTCHA if provided
-	if captchaToken != "" && captchaConfigID != "" {
-		captchaService := service.NewCaptchaService()
-		configUUID := parseUUID(captchaConfigID)
-
-		isValid, err := captchaService.VerifyCaptcha(captchaToken, configUUID)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "CAPTCHA validation failed: " + err.Error(),
-			})
-			return
-		}
-
-		if !isValid {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "Invalid CAPTCHA token",
-			})
-			return
-		}
-	}
-
-	// Validate API key
-	authService := service.NewAuthService()
-	user, err := authService.ValidateAPIKey(userID)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Invalid API key",
-		})
-		return
-	}
-
-	// Build email request
-	emailReq := models.EmailRequest{
-		TemplateID:     parseUUID(templateID),
-		TemplateParams: templateParams,
-	}
-
-	if serviceID != "" && serviceID != "default_service" {
-		serviceUUID := parseUUID(serviceID)
-		emailReq.ServiceID = &serviceUUID
-	}
-
-	// Extract recipient from template params (EmailJS style)
-	if email, ok := templateParams["to_email"].(string); ok {
-		emailReq.ToEmail = email
-	}
-	if name, ok := templateParams["to_name"].(string); ok {
-		emailReq.ToName = name
-	}
-
-	emailService := service.NewEmailService()
-	emailLog, err := emailService.SendEmail(emailReq, user.ID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
-		})
-		return
-	}
-
-	// Check for and send auto-reply if configured
-	if emailLog.Status == "sent" && emailReq.ToEmail != "" {
-		// Try to get active auto-reply for this service
-		serviceIDForAutoReply := uuid.Nil
-		if emailReq.ServiceID != nil {
-			serviceIDForAutoReply = *emailReq.ServiceID
-		}
-
-		autoReplyConfig, err := service.GetActiveAutoReplyForService(user.ID, serviceIDForAutoReply, true)
-		if err == nil && autoReplyConfig != nil {
-			// Send auto-reply asynchronously (don't block the response)
-			go func() {
-				// Use the template params as variables for auto-reply
-				variables := make(map[string]string)
-				for k, v := range templateParams {
-					if str, ok := v.(string); ok {
-						variables[k] = str
-					}
-				}
-				_ = service.SendAutoReply(autoReplyConfig, emailReq.ToEmail, variables)
-			}()
-		}
-
-		// Collect contact if enabled (check for collect_contact flag, default true for backward compatibility)
-		collectContact := true
-		if collectFlag, ok := formData["collect_contact"].(bool); ok {
-			collectContact = collectFlag
-		}
-
-		if collectContact && emailReq.ToEmail != "" {
-			// Extract contact information from template params
-			go func() {
-				contactReq := models.CreateContactRequest{
-					Email:  emailReq.ToEmail,
-					Source: "form",
-				}
-
-				if name, ok := templateParams["to_name"].(string); ok {
-					contactReq.Name = name
-				} else if name, ok := templateParams["from_name"].(string); ok {
-					contactReq.Name = name
-				} else if name, ok := templateParams["name"].(string); ok {
-					contactReq.Name = name
-				}
-
-				if phone, ok := templateParams["phone"].(string); ok {
-					contactReq.Phone = phone
-				}
-
-				if company, ok := templateParams["company"].(string); ok {
-					contactReq.Company = company
-				}
-
-				// Store all template params as metadata
-				metadata := make(map[string]string)
-				for k, v := range templateParams {
-					if k != "to_email" && k != "to_name" && k != "from_name" && k != "name" && k != "phone" && k != "company" {
-						if str, ok := v.(string); ok {
-							metadata[k] = str
-						}
-					}
-				}
-				if len(metadata) > 0 {
-					contactReq.Metadata = metadata
-				}
-
-				// Tag with template ID
-				contactReq.Tags = []string{templateID}
-
-				_, _ = service.CreateContact(contactReq, user.ID)
-			}()
-		}
-	}
-
-	// EmailJS-compatible response
-	if emailLog.Status == "sent" {
-		c.JSON(http.StatusOK, "OK")
-	} else {
-		c.JSON(http.StatusBadRequest, "Failed to send email")
-	}
+	c.JSON(http.StatusOK, gin.H{"status": "success", "message": "Email canceled"})
 }
 
-// GetEmailHistoryHandler returns email sending history
+// GetEmailHistoryHandler returns a page of email history
 func GetEmailHistoryHandler(c *gin.Context) {
-	user, err := GetUserFromContext(c)
+	limit, offset, err := utils.ValidatePaginationParams(c.DefaultQuery("limit", "100"), c.Query("offset"))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Authentication required",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	// TODO: Implement pagination and filtering
-	var emailLogs []models.EmailLog
-	emailService := service.NewEmailService()
-	if err := emailService.GetEmailHistory(user.ID, &emailLogs); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to retrieve email history",
-		})
+	search, err := utils.SanitizeSearchQuery(c.Query("search"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data":   emailLogs,
-	})
+	filters := models.EmailHistoryFilters{Status: c.Query("status"), Search: search, Limit: limit, Offset: offset}
+	if batch := c.Query("batch_id"); batch != "" {
+		id, err := uuid.Parse(batch)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid batch_id"})
+			return
+		}
+		filters.BatchID = &id
+	}
+	emails, total, err := service.NewEmailService().GetEmailHistory(currentUser(c).ID, filters)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": emails, "total": total})
 }
 
-// GetEmailStatusHandler returns the status of a specific email
+// GetEmailStatusHandler returns one email with its delivery attempts
 func GetEmailStatusHandler(c *gin.Context) {
-	user, err := GetUserFromContext(c)
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	email, err := service.NewEmailService().GetEmailStatus(id, currentUser(c).ID)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Authentication required",
-		})
+		respondError(c, err)
 		return
 	}
-
-	emailID := c.Param("id")
-	if emailID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Email ID is required",
-		})
-		return
-	}
-
-	emailService := service.NewEmailService()
-	emailLog, err := emailService.GetEmailStatus(parseUUID(emailID), user.ID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Email not found",
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data":   emailLog,
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": email})
 }
 
-// Helper functions
-func extractEmailIDs(logs []models.EmailLog) []string {
-	ids := make([]string, len(logs))
-	for i, log := range logs {
-		ids[i] = log.ID.String()
-	}
-	return ids
-}
+var unsubscribePage = template.Must(template.New("unsubscribe").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Unsubscribe</title><style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:15vh auto;padding:0 1.5rem;color:#1a1a1a}
+button{font:inherit;padding:.6rem 1.2rem;border:0;border-radius:.4rem;background:#1a1a1a;color:#fff;cursor:pointer}</style></head><body>
+{{if .Done}}<h1>You're unsubscribed</h1><p>{{.Email}} won't receive more emails from this sender.</p>
+{{else}}<h1>Unsubscribe?</h1><p>Stop sending emails from this sender to {{.Email}}.</p><form method="post"><button>Unsubscribe</button></form>{{end}}
+</body></html>`))
 
-func parseUUID(str string) uuid.UUID {
-	id, _ := uuid.Parse(str)
-	return id
+// UnsubscribeHandler serves unsubscribe links. GET only asks for confirmation,
+// because mail scanners open links on their own. POST unsubscribes, which is
+// also what one-click unsubscribe (RFC 8058) sends.
+func UnsubscribeHandler(c *gin.Context) {
+	done := c.Request.Method == http.MethodPost
+	email, err := service.NewEmailService().Unsubscribe(c.Param("token"), done)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	c.Status(http.StatusOK)
+	_ = unsubscribePage.Execute(c.Writer, gin.H{"Email": email, "Done": done})
 }

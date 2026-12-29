@@ -84,6 +84,13 @@ func isPublicEndpoint(path string) bool {
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",
 		"/api/v1/auth/refresh",
+		"/api/v1/auth/forgot-password",
+		"/api/v1/auth/reset-password",
+		"/api/v1/auth/verify-email",
+		"/api/v1/f/",
+		"/api/v1/email/send-form",
+		"/api/v1/unsubscribe/",
+		"/api/v1/webhooks/",
 		"/health",
 		"/metrics",
 	}

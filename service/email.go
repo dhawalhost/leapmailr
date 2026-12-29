@@ -1,846 +1,421 @@
 package service
 
 import (
-	"bytes"
-	"crypto/tls"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
-	"net/smtp"
 	"strings"
-	"text/template"
 	"time"
 
+	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// Email service constants
-const (
-	defaultLocalhost   = "leapmailr.local"
-	defaultNoReplyAddr = "noreply@example.com"
-)
+// ErrInvalidRequest marks errors the caller can fix.
+var ErrInvalidRequest = errors.New("invalid request")
 
-// smtpConfig holds SMTP configuration
-type smtpConfig struct {
-	Host      string
-	Port      int
-	Username  string
-	Password  string
-	FromEmail string
-	UseTLS    bool
-	UseSSL    bool
+// ErrNotFound is returned when something doesn't exist or belongs to someone else.
+var ErrNotFound = errors.New("not found")
+
+func invalid(format string, args ...interface{}) error {
+	return fmt.Errorf("%w: "+format, append([]interface{}{ErrInvalidRequest}, args...)...)
 }
 
-// EmailService handles email operations
-type EmailService struct {
-	db *gorm.DB
-}
+const ownedByUser = "(user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))"
+
+// EmailService accepts emails and places them on the queue.
+type EmailService struct{ db *gorm.DB }
 
 // NewEmailService creates a new email service
-func NewEmailService() *EmailService {
-	return &EmailService{
-		db: database.GetDB(),
+func NewEmailService() *EmailService { return &EmailService{db: database.GetDB()} }
+
+func (s *EmailService) template(id, userID uuid.UUID) (models.Template, error) {
+	var t models.Template
+	err := s.db.Where("id = ? AND "+ownedByUser, id, userID, userID).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return t, invalid("template not found")
 	}
+	return t, err
 }
 
-// SendEmail sends an email using the new API
-func (s *EmailService) SendEmail(req models.EmailRequest, userID uuid.UUID) (*models.EmailLog, error) {
-	// Check suppression list first
-	if err := s.checkSuppression(req.ToEmail, userID); err != nil {
-		return nil, err
-	}
-
-	// Get template and service
-	emailTemplate, emailService, err := s.getTemplateAndService(req.TemplateID, req.ServiceID, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Process template content
-	htmlContent, textContent, subject, err := s.prepareEmailContent(emailTemplate, req)
-	if err != nil {
-		return nil, err
-	}
-
-	// Create email log entry
-	emailLog, err := s.createEmailLog(emailTemplate, emailService, req, userID, subject, htmlContent, textContent)
-	if err != nil {
-		return nil, err
-	}
-
-	// Handle scheduled emails
-	if s.isScheduled(req.ScheduleAt) {
-		return s.scheduleEmail(emailLog)
-	}
-
-	// Send email immediately
-	if err := s.sendImmediately(emailService, emailTemplate, emailLog, htmlContent, textContent, req.Attachments); err != nil {
-		return emailLog, err
-	}
-
-	// Send auto-reply if enabled
-	s.handleAutoReply(emailTemplate, emailService, req, userID)
-
-	return emailLog, nil
-}
-
-// checkSuppression verifies the recipient is not suppressed
-func (s *EmailService) checkSuppression(toEmail string, userID uuid.UUID) error {
-	suppressionService := NewSuppressionService()
-	isSuppressed, suppression, err := suppressionService.IsEmailSuppressed(toEmail, userID)
-	if err != nil {
-		return fmt.Errorf("failed to check suppression list: %w", err)
-	}
-	if isSuppressed {
-		return fmt.Errorf("email address is suppressed (reason: %s)", suppression.Reason)
-	}
-	return nil
-}
-
-// getTemplateAndService retrieves the template and email service
-func (s *EmailService) getTemplateAndService(templateID uuid.UUID, serviceID *uuid.UUID, userID uuid.UUID) (models.Template, models.EmailService, error) {
-	var emailTemplate models.Template
-	if err := s.db.Where("id = ? AND (user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))",
-		templateID, userID, userID).First(&emailTemplate).Error; err != nil {
-		return emailTemplate, models.EmailService{}, fmt.Errorf("template not found: %w", err)
-	}
-
-	var emailService models.EmailService
-	if serviceID != nil {
-		if err := s.db.Where("id = ? AND (user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))",
-			*serviceID, userID, userID).First(&emailService).Error; err != nil {
-			return emailTemplate, emailService, fmt.Errorf("email service not found: %w", err)
-		}
+// sendingService returns the requested service, or the best default. Services
+// in the same project as the template come first.
+func (s *EmailService) sendingService(id *uuid.UUID, projectID *uuid.UUID, userID uuid.UUID) (models.EmailService, error) {
+	var svc models.EmailService
+	q := s.db.Where(ownedByUser+" AND status <> 'inactive'", userID, userID)
+	if id != nil && *id != uuid.Nil {
+		q = q.Where("id = ?", *id)
 	} else {
-		// Use default service
-		if err := s.db.Where("(user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?)) AND is_default = ?",
-			userID, userID, true).First(&emailService).Error; err != nil {
-			return emailTemplate, emailService, fmt.Errorf("no default email service found: %w", err)
+		q = q.Clauses(clause.OrderBy{Expression: clause.Expr{
+			SQL: "(project_id IS NOT DISTINCT FROM ?) DESC, is_default DESC, created_at", Vars: []interface{}{projectID}}})
+	}
+	err := q.Take(&svc).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if id != nil && *id != uuid.Nil {
+			return svc, invalid("email service not found or turned off")
 		}
+		return svc, invalid("add an email service before sending")
 	}
-
-	return emailTemplate, emailService, nil
+	return svc, err
 }
 
-// prepareEmailContent processes the template and returns HTML, text, and subject
-func (s *EmailService) prepareEmailContent(emailTemplate models.Template, req models.EmailRequest) (string, string, string, error) {
-	subject := req.Subject
-	if subject == "" {
-		subject = emailTemplate.Subject
-	}
+// draft is an email that is ready to be queued.
+type draft struct {
+	userID              uuid.UUID
+	template            models.Template
+	templateID          *uuid.UUID
+	service             models.EmailService
+	subject             string
+	params              map[string]interface{}
+	toEmail, toName     string
+	fromEmail, fromName string
+	replyTo             string
+	attachments         []models.EmailAttachment
+	tracking            bool
+	unsubscribe         bool
+	runAt               *time.Time
+	delay               time.Duration
+	batchID             *uuid.UUID
+	idempotencyKey      string
+	priority            int
+	metadata            string
+}
 
-	htmlContent, textContent, err := s.processTemplate(emailTemplate, req.TemplateParams, subject)
+// enqueue renders the email and stores it with its job in one transaction.
+func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
+	id := uuid.New()
+	base := utils.GetBaseURL()
+
+	params := make(map[string]interface{}, len(d.params)+1)
+	for k, v := range d.params {
+		params[k] = v
+	}
+	var unsubscribeURL string
+	if d.unsubscribe {
+		unsubscribeURL = base + "/api/v1/unsubscribe/" + unsubscribeToken(id)
+	}
+	params["unsubscribe_url"] = unsubscribeURL
+
+	r, err := renderEmail(d.template, d.subject, params)
 	if err != nil {
-		return "", "", "", fmt.Errorf("failed to process template: %w", err)
+		return nil, invalid("template error in %v", err)
 	}
 
-	return htmlContent, textContent, subject, nil
-}
-
-// createEmailLog creates an email log entry and applies tracking if enabled
-func (s *EmailService) createEmailLog(emailTemplate models.Template, emailService models.EmailService, req models.EmailRequest, userID uuid.UUID, subject, htmlContent, textContent string) (*models.EmailLog, error) {
-	fromEmail := getFromEmailWithTemplate(req.FromEmail, emailTemplate, emailService)
-	domain := extractDomain(fromEmail)
-
-	emailLog := &models.EmailLog{
-		UserID:     &userID,
-		TemplateID: &emailTemplate.ID,
-		ServiceID:  &emailService.ID,
-		FromEmail:  fromEmail,
-		FromName:   getFromNameWithTemplate(req.FromName, emailTemplate, emailService),
-		ToEmail:    req.ToEmail,
-		ToName:     req.ToName,
-		Subject:    subject,
-		Status:     "queued",
-		MessageID:  generateMessageID(domain),
-		Metadata:   "{}",
-	}
-
-	if err := s.db.Create(emailLog).Error; err != nil {
-		return nil, fmt.Errorf("failed to create email log: %w", err)
-	}
-
-	// Apply tracking if enabled
-	if req.EnableTracking && htmlContent != "" {
-		s.applyTracking(emailLog.ID, &htmlContent)
-	}
-
-	return emailLog, nil
-}
-
-// applyTracking injects tracking pixel and link tracking into HTML content
-func (s *EmailService) applyTracking(emailLogID uuid.UUID, htmlContent *string) {
-	trackingService := NewEmailTrackingService()
-	tracking, err := trackingService.CreateTracking(emailLogID)
-	if err == nil && tracking != nil {
-		baseURL := utils.GetBaseURL()
-		*htmlContent = trackingService.InjectTrackingPixel(*htmlContent, tracking.TrackingPixelID, baseURL)
-		*htmlContent = trackingService.InjectLinkTracking(*htmlContent, tracking.TrackingPixelID, baseURL)
-	}
-}
-
-// extractDomain extracts domain from email address
-func extractDomain(email string) string {
-	if parts := strings.Split(email, "@"); len(parts) == 2 {
-		return parts[1]
-	}
-	return defaultLocalhost
-}
-
-// isScheduled checks if the email should be scheduled
-func (s *EmailService) isScheduled(scheduleAt *time.Time) bool {
-	return scheduleAt != nil && scheduleAt.After(time.Now())
-}
-
-// scheduleEmail marks email as scheduled
-func (s *EmailService) scheduleEmail(emailLog *models.EmailLog) (*models.EmailLog, error) {
-	emailLog.Status = "scheduled"
-	s.db.Save(emailLog)
-	// TODO: Add to job queue for scheduled sending
-	return emailLog, nil
-}
-
-// sendImmediately sends the email via SMTP immediately
-func (s *EmailService) sendImmediately(emailService models.EmailService, emailTemplate models.Template, emailLog *models.EmailLog, htmlContent, textContent string, attachments []models.EmailAttachment) error {
-	log.Printf("Attempting to send email to %s via service %s", emailLog.ToEmail, emailService.Name)
-
-	err := s.sendEmailViaSMTP(emailService, emailTemplate, *emailLog, htmlContent, textContent, attachments)
-	if err != nil {
-		log.Printf("Failed to send email: %v", err)
-		emailLog.Status = "failed"
-		emailLog.ErrorMessage = err.Error()
-		s.db.Save(emailLog)
-		return err
-	}
-
-	log.Printf("Email sent successfully to %s", emailLog.ToEmail)
-	emailLog.Status = "sent"
 	now := time.Now()
-	emailLog.SentAt = &now
-	s.db.Save(emailLog)
-
-	return nil
-}
-
-// handleAutoReply sends auto-reply if enabled
-func (s *EmailService) handleAutoReply(emailTemplate models.Template, emailService models.EmailService, req models.EmailRequest, userID uuid.UUID) {
-	autoReplyTemplateID := emailTemplate.AutoReplyTemplateID
-	if req.AutoReplyEnabled && req.AutoReplyTemplateID != nil {
-		// Request-level override
-		autoReplyTemplateID = req.AutoReplyTemplateID
+	runAt, status := now.Add(d.delay), models.StatusQueued
+	if d.runAt != nil && d.runAt.After(now) {
+		runAt = *d.runAt
+	}
+	if runAt.After(now) {
+		status = models.StatusScheduled
+	}
+	fromEmail := firstNonEmpty(d.fromEmail, d.template.FromEmail, d.service.FromEmail)
+	email := &models.EmailLog{
+		ID: id, UserID: &d.userID, TemplateID: d.templateID, ServiceID: &d.service.ID,
+		FromEmail: fromEmail,
+		FromName:  firstNonEmpty(d.fromName, d.template.FromName, d.service.FromName),
+		ToEmail:   d.toEmail, ToName: d.toName, Subject: r.Subject,
+		Status: status, MessageID: uuid.NewString() + "@" + domainOf(fromEmail),
+		Metadata: firstNonEmpty(d.metadata, "{}"), BatchID: d.batchID, IdempotencyKey: d.idempotencyKey,
+	}
+	if status == models.StatusScheduled {
+		email.ScheduledAt = &runAt
 	}
 
-	if emailTemplate.AutoReplyEnabled && autoReplyTemplateID != nil {
-		log.Printf("Auto-reply enabled for template %s, sending auto-reply using template %s", emailTemplate.Name, *autoReplyTemplateID)
-		go s.sendAutoReply(emailService, *autoReplyTemplateID, req.ToEmail, req.ToName, userID)
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(email).Error; err != nil {
+			return err
+		}
+		html := r.HTML
+		if d.tracking && html != "" {
+			tracked, err := (&EmailTrackingService{db: tx}).AddTracking(id, html, base)
+			if err != nil {
+				return err
+			}
+			html = tracked
+		}
+		payload, err := encodePayload(jobPayload{HTML: html, Text: r.Text,
+			ReplyTo:        firstNonEmpty(d.replyTo, d.template.ReplyToEmail),
+			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments,
+			FixedFrom: d.fromEmail != "" || d.template.FromEmail != ""})
+		if err != nil {
+			return err
+		}
+		return tx.Create(&models.EmailJob{EmailLogID: id, UserID: d.userID, ServiceID: d.service.ID,
+			Payload: payload, Priority: d.priority, RunAt: runAt}).Error
+	})
+	if err != nil {
+		return nil, fmt.Errorf("could not queue the email: %w", err)
 	}
+	return email, nil
 }
 
-// generateMessageID generates a unique Message-ID for email tracking
-// Format: <uuid@domain> which is RFC-compliant
-func generateMessageID(domain string) string {
-	if domain == "" {
-		domain = defaultLocalhost
+func (s *EmailService) byIdempotencyKey(key string, userID uuid.UUID) *models.EmailLog {
+	if key == "" {
+		return nil
 	}
-	return fmt.Sprintf("%s@%s", uuid.New().String(), domain)
+	var e models.EmailLog
+	if s.db.Where("user_id = ? AND idempotency_key = ?", userID, key).Take(&e).Error != nil {
+		return nil
+	}
+	return &e
 }
 
-// SendBulkEmail sends bulk emails
-func (s *EmailService) SendBulkEmail(req models.BulkEmailRequest, userID uuid.UUID) ([]models.EmailLog, error) {
-	// Get template and service
-	emailTemplate, emailService, err := s.getTemplateAndService(req.TemplateID, req.ServiceID, userID)
+// SendEmail queues one email. Repeating a call with the same idempotency key
+// returns the first email instead of sending another.
+func (s *EmailService) SendEmail(req models.EmailRequest, userID uuid.UUID) (*models.EmailLog, error) {
+	if e := s.byIdempotencyKey(req.IdempotencyKey, userID); e != nil {
+		return e, nil
+	}
+	suppressed, why, err := NewSuppressionService().IsEmailSuppressed(req.ToEmail, userID)
 	if err != nil {
 		return nil, err
 	}
-
-	// Process each recipient
-	return s.processRecipients(req, emailTemplate, emailService, userID)
+	if suppressed {
+		return nil, invalid("%s is on the suppression list (%s)", req.ToEmail, why.Reason)
+	}
+	t, err := s.template(req.TemplateID, userID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := s.sendingService(req.ServiceID, t.ProjectID, userID)
+	if err != nil {
+		return nil, err
+	}
+	email, err := s.enqueue(draft{userID: userID, template: t, templateID: &t.ID, service: svc, subject: req.Subject,
+		params: req.TemplateParams, toEmail: req.ToEmail, toName: req.ToName, fromEmail: req.FromEmail, fromName: req.FromName,
+		replyTo: req.ReplyTo, attachments: req.Attachments, tracking: req.EnableTracking, unsubscribe: req.IncludeUnsubscribe,
+		runAt: req.ScheduleAt, idempotencyKey: req.IdempotencyKey})
+	if err != nil {
+		// Two calls with the same key can race; the unique index picks one.
+		if e := s.byIdempotencyKey(req.IdempotencyKey, userID); e != nil {
+			return e, nil
+		}
+		return nil, err
+	}
+	s.queueTemplateAutoReply(t, svc, req, userID)
+	s.QueueConfiguredAutoReply(userID, &svc.ID, false, req.ToEmail, req.TemplateParams)
+	wakeQueue()
+	return email, nil
 }
 
-// processRecipients processes all recipients and sends bulk emails
-func (s *EmailService) processRecipients(req models.BulkEmailRequest, emailTemplate models.Template, emailService models.EmailService, userID uuid.UUID) ([]models.EmailLog, error) {
-	var emailLogs []models.EmailLog
-	suppressionService := NewSuppressionService()
+// queueTemplateAutoReply sends the template's follow-up email, if it has one.
+func (s *EmailService) queueTemplateAutoReply(t models.Template, svc models.EmailService, req models.EmailRequest, userID uuid.UUID) {
+	if !t.AutoReplyEnabled && !req.AutoReplyEnabled {
+		return
+	}
+	id := t.AutoReplyTemplateID
+	if req.AutoReplyTemplateID != nil {
+		id = req.AutoReplyTemplateID
+	}
+	if id == nil {
+		return
+	}
+	reply, err := s.template(*id, userID) // must belong to the same account
+	if err != nil {
+		log.Printf("auto-reply template %s is not available: %v", *id, err)
+		return
+	}
+	params := map[string]interface{}{"name": req.ToName, "email": req.ToEmail, "year": time.Now().Year(),
+		"reference_id": uuid.NewString()[:8], "received_date": time.Now().Format("January 2, 2006 at 3:04 PM")}
+	for k, v := range req.TemplateParams {
+		params[k] = v
+	}
+	if _, err := s.enqueue(draft{userID: userID, template: reply, templateID: &reply.ID, service: svc, params: params,
+		toEmail: req.ToEmail, toName: req.ToName, metadata: `{"auto_reply": true}`}); err != nil {
+		log.Printf("could not queue auto-reply: %v", err)
+	}
+}
 
-	for _, recipient := range req.Recipients {
-		// Check suppression list
-		if s.isRecipientSuppressed(recipient.Email, userID, suppressionService) {
+// QueueConfiguredAutoReply sends the account's active auto-reply, if any.
+func (s *EmailService) QueueConfiguredAutoReply(userID uuid.UUID, serviceID *uuid.UUID, isForm bool, to string, vars map[string]interface{}) {
+	id := uuid.Nil
+	if serviceID != nil {
+		id = *serviceID
+	}
+	cfg, err := GetActiveAutoReplyForService(userID, id, isForm)
+	if err != nil || to == "" {
+		return
+	}
+	if err := SendAutoReply(cfg, to, vars); err != nil {
+		log.Printf("could not queue auto-reply %s: %v", cfg.ID, err)
+	}
+}
+
+// SkippedRecipient explains why a bulk recipient was left out.
+type SkippedRecipient struct {
+	Email  string `json:"email"`
+	Reason string `json:"reason"`
+}
+
+// BulkResult describes an accepted bulk send.
+type BulkResult struct {
+	BatchID uuid.UUID          `json:"batch_id"`
+	Emails  []models.EmailLog  `json:"-"`
+	Skipped []SkippedRecipient `json:"skipped"`
+}
+
+// SendBulkEmail queues one email per recipient under a shared batch ID.
+func (s *EmailService) SendBulkEmail(req models.BulkEmailRequest, userID uuid.UUID) (*BulkResult, error) {
+	t, err := s.template(req.TemplateID, userID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := s.sendingService(req.ServiceID, t.ProjectID, userID)
+	if err != nil {
+		return nil, err
+	}
+	res := &BulkResult{BatchID: uuid.New(), Skipped: []SkippedRecipient{}}
+	seen := make(map[string]bool, len(req.Recipients))
+	for _, to := range req.Recipients {
+		key := strings.ToLower(strings.TrimSpace(to.Email))
+		if seen[key] {
+			res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, "duplicate"})
 			continue
 		}
-
-		// Process recipient's email
-		emailLog, htmlContent, textContent, err := s.processRecipient(req, recipient, emailTemplate, emailService, userID)
+		seen[key] = true
+		suppressed, why, err := NewSuppressionService().IsEmailSuppressed(to.Email, userID)
 		if err != nil {
-			continue // Skip this recipient on error
+			return nil, err
 		}
-
-		emailLogs = append(emailLogs, *emailLog)
-
-		// Send email (scheduled or immediate)
-		if s.isScheduled(req.ScheduleAt) {
-			s.scheduleBulkEmail(emailLog)
-		} else {
-			s.sendBulkEmailAsync(emailLog, emailService, emailTemplate, htmlContent, textContent, req.EnableTracking)
+		if suppressed {
+			res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, "suppressed: " + string(why.Reason)})
+			continue
 		}
-	}
-
-	return emailLogs, nil
-}
-
-// isRecipientSuppressed checks if recipient is in suppression list
-func (s *EmailService) isRecipientSuppressed(email string, userID uuid.UUID, suppressionService *SuppressionService) bool {
-	isSuppressed, _, err := suppressionService.IsEmailSuppressed(email, userID)
-	return err != nil || isSuppressed
-}
-
-// processRecipient processes a single recipient and creates email log
-func (s *EmailService) processRecipient(req models.BulkEmailRequest, recipient models.EmailRecipient, emailTemplate models.Template, emailService models.EmailService, userID uuid.UUID) (*models.EmailLog, string, string, error) {
-	// Merge template params
-	templateParams := mergeTemplateParams(req.DefaultParams, recipient.TemplateParams)
-
-	// Determine subject
-	subject := req.Subject
-	if subject == "" {
-		subject = emailTemplate.Subject
-	}
-
-	// Process template
-	htmlContent, textContent, err := s.processTemplate(emailTemplate, templateParams, subject)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	// Create email log
-	fromEmail := getFromEmailWithTemplate(req.FromEmail, emailTemplate, emailService)
-	domain := extractDomain(fromEmail)
-
-	emailLog := &models.EmailLog{
-		UserID:     &userID,
-		TemplateID: &emailTemplate.ID,
-		ServiceID:  &emailService.ID,
-		FromEmail:  fromEmail,
-		FromName:   getFromNameWithTemplate(req.FromName, emailTemplate, emailService),
-		ToEmail:    recipient.Email,
-		ToName:     recipient.Name,
-		Subject:    subject,
-		Status:     "queued",
-		MessageID:  generateMessageID(domain),
-		Metadata:   "{}",
-	}
-
-	if err := s.db.Create(emailLog).Error; err != nil {
-		return nil, "", "", err
-	}
-
-	return emailLog, htmlContent, textContent, nil
-}
-
-// mergeTemplateParams merges default and recipient-specific template params
-func mergeTemplateParams(defaultParams, recipientParams map[string]interface{}) map[string]interface{} {
-	templateParams := make(map[string]interface{})
-	for k, v := range defaultParams {
-		templateParams[k] = v
-	}
-	for k, v := range recipientParams {
-		templateParams[k] = v
-	}
-	return templateParams
-}
-
-// scheduleBulkEmail marks a bulk email as scheduled
-func (s *EmailService) scheduleBulkEmail(emailLog *models.EmailLog) {
-	emailLog.Status = "scheduled"
-	s.db.Save(emailLog)
-	// TODO: Add to job queue
-}
-
-// sendBulkEmailAsync sends a bulk email asynchronously
-func (s *EmailService) sendBulkEmailAsync(emailLog *models.EmailLog, emailService models.EmailService, emailTemplate models.Template, htmlContent, textContent string, enableTracking bool) {
-	go func(log models.EmailLog, html, text string, tracking bool) {
-		// Apply tracking if enabled
-		if tracking && html != "" {
-			s.applyTracking(log.ID, &html)
-		}
-
-		// Send email
-		err := s.sendEmailViaSMTP(emailService, emailTemplate, log, html, text, nil)
+		email, err := s.enqueue(draft{userID: userID, template: t, templateID: &t.ID, service: svc, subject: req.Subject,
+			params: mergeTemplateParams(req.DefaultParams, to.TemplateParams), toEmail: to.Email, toName: to.Name,
+			fromEmail: req.FromEmail, fromName: req.FromName, tracking: req.EnableTracking,
+			unsubscribe: req.IncludeUnsubscribe == nil || *req.IncludeUnsubscribe,
+			runAt:       req.ScheduleAt, batchID: &res.BatchID, priority: priorityBulk})
 		if err != nil {
-			log.Status = "failed"
-			log.ErrorMessage = err.Error()
-		} else {
-			log.Status = "sent"
-			now := time.Now()
-			log.SentAt = &now
-		}
-		s.db.Save(&log)
-	}(*emailLog, htmlContent, textContent, enableTracking)
-}
-
-// processTemplate processes a template with given parameters
-func (s *EmailService) processTemplate(tmpl models.Template, params map[string]interface{}, subject string) (string, string, error) {
-	// Process HTML content
-	var htmlContent string
-	if tmpl.HTMLContent != "" {
-		htmlTemplate, err := template.New("html").Parse(tmpl.HTMLContent)
-		if err != nil {
-			return "", "", fmt.Errorf("failed to parse HTML template: %w", err)
-		}
-
-		var htmlBuffer bytes.Buffer
-		if err := htmlTemplate.Execute(&htmlBuffer, params); err != nil {
-			return "", "", fmt.Errorf("failed to execute HTML template: %w", err)
-		}
-		htmlContent = htmlBuffer.String()
-	}
-
-	// Process text content
-	var textContent string
-	if tmpl.TextContent != "" {
-		textTemplate, err := template.New("text").Parse(tmpl.TextContent)
-		if err != nil {
-			return "", "", fmt.Errorf("failed to parse text template: %w", err)
-		}
-
-		var textBuffer bytes.Buffer
-		if err := textTemplate.Execute(&textBuffer, params); err != nil {
-			return "", "", fmt.Errorf("failed to execute text template: %w", err)
-		}
-		textContent = textBuffer.String()
-	}
-	// Note: We don't auto-generate text from HTML anymore
-	// Only send HTML version for better formatting
-
-	return htmlContent, textContent, nil
-}
-
-// sendEmailViaSMTP sends email via SMTP
-func (s *EmailService) sendEmailViaSMTP(service models.EmailService, template models.Template, emailLog models.EmailLog, htmlContent, textContent string, attachments []models.EmailAttachment) error {
-	// Parse configuration
-	config := parseSMTPConfig(service.Configuration)
-
-	log.Printf("SMTP Config - Host: %s, Port: %d, Username: %s, UseTLS: %v, UseSSL: %v",
-		config.Host, config.Port, config.Username, config.UseTLS, config.UseSSL)
-
-	// Validate configuration
-	if config.Host == "" || config.Port == 0 {
-		return fmt.Errorf("invalid SMTP configuration: missing host or port")
-	}
-
-	// Create SMTP auth
-	auth := smtp.PlainAuth("", config.Username, config.Password, config.Host)
-
-	// Setup TLS config
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: false,
-		ServerName:         config.Host,
-	}
-
-	// Connect to SMTP server
-	client, err := s.connectSMTPClient(config, tlsConfig)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = client.Quit() }()
-
-	// Authenticate
-	if err := s.authenticateSMTP(client, auth, config); err != nil {
-		return err
-	}
-
-	// Send the email
-	if err := s.sendSMTPMessage(client, emailLog, template, service, htmlContent, textContent, attachments); err != nil {
-		return err
-	}
-
-	log.Printf("✓ Email sent successfully to %s", emailLog.ToEmail)
-	return nil
-}
-
-func (s *EmailService) connectSMTPClient(config smtpConfig, tlsConfig *tls.Config) (*smtp.Client, error) {
-	var client *smtp.Client
-	var err error
-
-	if config.UseSSL {
-		// SSL/TLS connection (port 465)
-		log.Printf("Connecting via SSL to %s:%d", config.Host, config.Port)
-		conn, err := tls.Dial("tcp", fmt.Sprintf("%s:%d", config.Host, config.Port), tlsConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to connect to SMTP server (SSL): %w", err)
-		}
-
-		client, err = smtp.NewClient(conn, config.Host)
-		if err != nil {
-			_ = conn.Close()
-			return nil, fmt.Errorf("failed to create SMTP client: %w", err)
-		}
-	} else {
-		// Plain or STARTTLS connection (port 587/25)
-		log.Printf("Connecting to %s:%d", config.Host, config.Port)
-		client, err = smtp.Dial(fmt.Sprintf("%s:%d", config.Host, config.Port))
-		if err != nil {
-			return nil, fmt.Errorf("failed to connect to SMTP server: %w", err)
-		}
-
-		// Use STARTTLS if enabled
-		if config.UseTLS {
-			log.Printf("Starting TLS negotiation")
-			if err = client.StartTLS(tlsConfig); err != nil {
-				_ = client.Close()
-				return nil, fmt.Errorf("failed to start TLS: %w", err)
+			if errors.Is(err, ErrInvalidRequest) {
+				res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, err.Error()})
+				continue
 			}
+			res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, "internal error"})
+			log.Printf("bulk recipient skipped: %v", err)
+			continue
 		}
+		res.Emails = append(res.Emails, *email)
 	}
-
-	return client, nil
+	wakeQueue()
+	return res, nil
 }
 
-func (s *EmailService) authenticateSMTP(client *smtp.Client, auth smtp.Auth, config smtpConfig) error {
-	if config.Username != "" && config.Password != "" {
-		log.Printf("Authenticating as %s", config.Username)
-		if err := client.Auth(auth); err != nil {
-			return fmt.Errorf("SMTP authentication failed: %w", err)
+func mergeTemplateParams(defaults, own map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(defaults)+len(own))
+	for k, v := range defaults {
+		out[k] = v
+	}
+	for k, v := range own {
+		out[k] = v
+	}
+	return out
+}
+
+// CancelEmail stops an email that no worker has picked up yet.
+func (s *EmailService) CancelEmail(emailID, userID uuid.UUID) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("email_log_id = ? AND user_id = ? AND (locked_until IS NULL OR locked_until < ?) AND NOT transmitting",
+			emailID, userID, time.Now()).Delete(&models.EmailJob{})
+		if res.Error != nil {
+			return res.Error
 		}
-		log.Printf("Authentication successful")
-	}
-	return nil
+		if res.RowsAffected == 0 {
+			return invalid("this email can no longer be canceled")
+		}
+		return tx.Model(&models.EmailLog{}).Where("id = ?", emailID).Update("status", models.StatusCanceled).Error
+	})
 }
 
-func (s *EmailService) sendSMTPMessage(client *smtp.Client, emailLog models.EmailLog, template models.Template, service models.EmailService, htmlContent, textContent string, attachments []models.EmailAttachment) error {
-	// Set sender
-	fromEmail := emailLog.FromEmail
-	log.Printf("Setting sender: %s", fromEmail)
-	if err := client.Mail(fromEmail); err != nil {
-		return fmt.Errorf("failed to set sender: %w", err)
+// GetEmailHistory returns a page of emails, newest first, and the total count.
+func (s *EmailService) GetEmailHistory(userID uuid.UUID, f models.EmailHistoryFilters) ([]models.EmailLog, int64, error) {
+	q := s.db.Model(&models.EmailLog{}).Where(ownedByUser, userID, userID)
+	if f.Status != "" {
+		q = q.Where("status = ?", f.Status)
 	}
-
-	// Set recipient
-	log.Printf("Setting recipient: %s", emailLog.ToEmail)
-	if err := client.Rcpt(emailLog.ToEmail); err != nil {
-		return fmt.Errorf("failed to set recipient: %w", err)
+	if f.Search != "" {
+		q = q.Where("to_email ILIKE ? OR subject ILIKE ?", "%"+f.Search+"%", "%"+f.Search+"%")
 	}
-
-	// Compose message
-	message := composeMessage(template, service, emailLog, htmlContent, textContent, attachments)
-	log.Printf("Composed message: %d bytes", len(message))
-
-	// Send message
-	w, err := client.Data()
-	if err != nil {
-		return fmt.Errorf("failed to initialize data: %w", err)
+	if f.BatchID != nil {
+		q = q.Where("batch_id = ?", *f.BatchID)
 	}
-	defer func() { _ = w.Close() }()
-
-	_, err = w.Write([]byte(message))
-	if err != nil {
-		return fmt.Errorf("failed to write message: %w", err)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
-
-	return nil
+	emails := []models.EmailLog{}
+	err := q.Order("created_at DESC, id").Limit(f.Limit).Offset(f.Offset).Find(&emails).Error
+	return emails, total, err
 }
 
-// sendAutoReply sends an automated reply email
-func (s *EmailService) sendAutoReply(service models.EmailService, autoReplyTemplateID uuid.UUID, toEmail, toName string, userID uuid.UUID) {
-	// Get the auto-reply template
-	var autoReplyTemplate models.Template
-	if err := s.db.Where("id = ?", autoReplyTemplateID).First(&autoReplyTemplate).Error; err != nil {
-		log.Printf("Failed to load auto-reply template %s: %v", autoReplyTemplateID, err)
-		return
+// GetEmailStatus returns one email with its delivery attempts.
+func (s *EmailService) GetEmailStatus(emailID, userID uuid.UUID) (*models.EmailLog, error) {
+	var e models.EmailLog
+	err := s.db.Where("id = ? AND "+ownedByUser, emailID, userID, userID).
+		Preload("Attempts", func(db *gorm.DB) *gorm.DB { return db.Order("created_at") }).First(&e).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
 	}
-
-	// Prepare auto-reply parameters with common variables
-	autoReplyParams := map[string]interface{}{
-		"name":            toName,
-		"email":           toEmail,
-		"reference_id":    uuid.New().String()[:8], // Short reference ID
-		"received_date":   time.Now().Format("January 2, 2006 at 3:04 PM"),
-		"response_time":   "24-48",           // Default response time
-		"company_name":    "Your Company",    // Can be customized per service
-		"support_phone":   "+1-234-567-8900", // Can be customized
-		"website_url":     "https://yourcompany.com",
-		"help_center_url": "https://yourcompany.com/help",
-		"year":            time.Now().Year(),
-	}
-
-	// Process the auto-reply template
-	htmlContent, textContent, err := s.processTemplate(autoReplyTemplate, autoReplyParams, autoReplyTemplate.Subject)
-	if err != nil {
-		log.Printf("Failed to process auto-reply template: %v", err)
-		return
-	}
-
-	// Create email log for auto-reply
-	fromEmail := getFromEmailWithTemplate("", autoReplyTemplate, service)
-	domain := defaultLocalhost
-	if parts := strings.Split(fromEmail, "@"); len(parts) == 2 {
-		domain = parts[1]
-	}
-
-	emailLog := models.EmailLog{
-		UserID:     &userID,
-		TemplateID: &autoReplyTemplate.ID,
-		ServiceID:  &service.ID,
-		FromEmail:  fromEmail,
-		FromName:   getFromNameWithTemplate("", autoReplyTemplate, service),
-		ToEmail:    toEmail,
-		ToName:     toName,
-		Subject:    autoReplyTemplate.Subject,
-		Status:     "queued",
-		MessageID:  generateMessageID(domain),
-		Metadata:   `{"auto_reply": true}`,
-	}
-
-	if err := s.db.Create(&emailLog).Error; err != nil {
-		log.Printf("Failed to create email log for auto-reply: %v", err)
-		return
-	}
-
-	// Send the auto-reply email
-	log.Printf("Sending auto-reply to %s", toEmail)
-	err = s.sendEmailViaSMTP(service, autoReplyTemplate, emailLog, htmlContent, textContent, nil)
-	if err != nil {
-		log.Printf("Failed to send auto-reply: %v", err)
-		emailLog.Status = "failed"
-		emailLog.ErrorMessage = err.Error()
-		s.db.Save(&emailLog)
-		return
-	}
-
-	log.Printf("Auto-reply sent successfully to %s", toEmail)
-	emailLog.Status = "sent"
-	now := time.Now()
-	emailLog.SentAt = &now
-	s.db.Save(&emailLog)
+	return &e, err
 }
 
-// Helper functions
-// Priority: Request override > Template override > Service default > Fallback
-func getFromEmailWithTemplate(reqFromEmail string, template models.Template, service models.EmailService) string {
-	// 1st priority: Request override (for one-off changes)
-	if reqFromEmail != "" {
-		return reqFromEmail
-	}
-	// 2nd priority: Template override (configured in template)
-	if template.FromEmail != "" {
-		return template.FromEmail
-	}
-	// 3rd priority: Service's configured sender email
-	if service.FromEmail != "" {
-		return service.FromEmail
-	}
-	// Fallback
-	return defaultNoReplyAddr
+// Unsubscribe links are signed, so no lookup table is needed and they can't be
+// guessed for someone else's email.
+func unsubscribeSignature(id uuid.UUID) []byte {
+	m := hmac.New(sha256.New, []byte("unsubscribe:"+config.GetConfig().JWTSecret))
+	m.Write(id[:])
+	return m.Sum(nil)[:16]
 }
 
-func getFromNameWithTemplate(reqFromName string, template models.Template, service models.EmailService) string {
-	// 1st priority: Request override (for one-off changes)
-	if reqFromName != "" {
-		return reqFromName
-	}
-	// 2nd priority: Template override (configured in template)
-	if template.FromName != "" {
-		return template.FromName
-	}
-	// 3rd priority: Service's configured sender name
-	if service.FromName != "" {
-		return service.FromName
-	}
-	// Fallback
-	return "LeapMailr"
+func unsubscribeToken(id uuid.UUID) string {
+	return base64.RawURLEncoding.EncodeToString(append(append([]byte{}, id[:]...), unsubscribeSignature(id)...))
 }
 
-func getReplyToEmail(template models.Template, service models.EmailService) string {
-	// 1st priority: Template override
-	if template.ReplyToEmail != "" {
-		return template.ReplyToEmail
+// Unsubscribe validates a token and, when confirm is true, suppresses the address.
+func (s *EmailService) Unsubscribe(token string, confirm bool) (string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(raw) != 32 {
+		return "", ErrNotFound
 	}
-	// 2nd priority: Service's configured reply-to
-	if service.ReplyToEmail != "" {
-		return service.ReplyToEmail
+	id, _ := uuid.FromBytes(raw[:16])
+	if !hmac.Equal(raw[16:], unsubscribeSignature(id)) {
+		return "", ErrNotFound
 	}
-	// Use from_email if no reply-to is set
-	if service.FromEmail != "" {
-		return service.FromEmail
+	var e models.EmailLog
+	if err := s.db.First(&e, "id = ?", id).Error; err != nil || e.UserID == nil {
+		return "", ErrNotFound
+	}
+	if confirm {
+		if err := NewSuppressionService().AddSuppressionFromWebhook(e.ToEmail, models.SuppressionUnsubscribe,
+			map[string]interface{}{"email_id": e.ID.String()}, e.UserID); err != nil {
+			return "", err
+		}
+		s.db.Model(&models.Contact{}).Where("user_id = ? AND LOWER(email) = LOWER(?)", *e.UserID, e.ToEmail).Update("is_subscribed", false)
+	}
+	return e.ToEmail, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
 	}
 	return ""
 }
 
-func parseSMTPConfig(config string) smtpConfig {
-	// Decrypt configuration (GAP-SEC-005)
-	encryption, err := utils.NewEncryptionService()
-	var decryptedConfig string
-	if err == nil {
-		decryptedConfig, err = encryption.Decrypt(config)
-		if err != nil {
-			// If decryption fails, try to parse as unencrypted (for backward compatibility)
-			decryptedConfig = config
-		}
-	} else {
-		decryptedConfig = config
+func domainOf(email string) string {
+	if i := strings.LastIndex(email, "@"); i >= 0 && i < len(email)-1 {
+		return cleanHeader(email[i+1:])
 	}
-
-	// Parse JSON configuration
-	var configMap map[string]interface{}
-	if err := json.Unmarshal([]byte(decryptedConfig), &configMap); err != nil {
-		// Return default if parsing fails
-		return smtpConfig{
-			Host:      "smtp.example.com",
-			Port:      587,
-			Username:  "user@example.com",
-			Password:  "password",
-			FromEmail: defaultNoReplyAddr,
-			UseTLS:    true,
-			UseSSL:    false,
-		}
-	}
-
-	// Extract values with type assertions and defaults
-	host := ""
-	if h, ok := configMap["host"].(string); ok {
-		host = h
-	}
-
-	port := 587
-	if p, ok := configMap["port"].(float64); ok {
-		port = int(p)
-	}
-
-	username := ""
-	if u, ok := configMap["username"].(string); ok {
-		username = u
-	}
-
-	password := ""
-	if p, ok := configMap["password"].(string); ok {
-		password = p
-	}
-
-	fromEmail := ""
-	if f, ok := configMap["from_email"].(string); ok {
-		fromEmail = f
-	}
-
-	useTLS := true
-	if t, ok := configMap["use_tls"].(bool); ok {
-		useTLS = t
-	}
-
-	useSSL := false
-	if s, ok := configMap["use_ssl"].(bool); ok {
-		useSSL = s
-	}
-
-	return smtpConfig{
-		Host:      host,
-		Port:      port,
-		Username:  username,
-		Password:  password,
-		FromEmail: fromEmail,
-		UseTLS:    useTLS,
-		UseSSL:    useSSL,
-	}
-}
-
-func composeMessage(template models.Template, service models.EmailService, log models.EmailLog, htmlContent, textContent string, attachments []models.EmailAttachment) string {
-	var message bytes.Buffer
-
-	// Headers
-	message.WriteString(fmt.Sprintf("From: %s <%s>\r\n", log.FromName, log.FromEmail))
-	message.WriteString(fmt.Sprintf("To: %s <%s>\r\n", log.ToName, log.ToEmail))
-
-	// Add unique Message-ID header for tracking
-	if log.MessageID != "" {
-		message.WriteString(fmt.Sprintf("Message-ID: <%s>\r\n", log.MessageID))
-	}
-
-	// Add Reply-To header if configured (template override > service default)
-	replyTo := getReplyToEmail(template, service)
-	if replyTo != "" {
-		message.WriteString(fmt.Sprintf("Reply-To: %s\r\n", replyTo))
-	}
-
-	message.WriteString(fmt.Sprintf("Subject: %s\r\n", log.Subject))
-	message.WriteString("MIME-Version: 1.0\r\n")
-
-	if len(attachments) > 0 {
-		// Multipart message with attachments
-		boundary := "boundary-" + uuid.New().String()
-		message.WriteString(fmt.Sprintf("Content-Type: multipart/mixed; boundary=%s\r\n\r\n", boundary))
-
-		// HTML part (prefer HTML over text)
-		if htmlContent != "" {
-			message.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			message.WriteString("Content-Type: text/html; charset=utf-8\r\n\r\n")
-			message.WriteString(htmlContent)
-			message.WriteString("\r\n\r\n")
-		} else if textContent != "" {
-			message.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			message.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
-			message.WriteString(textContent)
-			message.WriteString("\r\n\r\n")
-		}
-
-		// Attachments
-		for _, attachment := range attachments {
-			message.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			message.WriteString(fmt.Sprintf("Content-Type: %s\r\n", attachment.ContentType))
-			message.WriteString(fmt.Sprintf("Content-Disposition: attachment; filename=\"%s\"\r\n", attachment.Filename))
-			message.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
-			message.WriteString(formatBase64Attachment(attachment.Content))
-			message.WriteString("\r\n")
-		}
-
-		message.WriteString(fmt.Sprintf("--%s--\r\n", boundary))
-	} else {
-		// Simple message - send only HTML or only text, not both
-		if htmlContent != "" {
-			message.WriteString("Content-Type: text/html; charset=utf-8\r\n\r\n")
-			message.WriteString(htmlContent)
-		} else {
-			message.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
-			message.WriteString(textContent)
-		}
-	}
-
-	return message.String()
-}
-
-func formatBase64Attachment(content []byte) string {
-	encoded := base64.StdEncoding.EncodeToString(content)
-	if encoded == "" {
-		return ""
-	}
-
-	var builder strings.Builder
-	for len(encoded) > 76 {
-		builder.WriteString(encoded[:76])
-		builder.WriteString("\r\n")
-		encoded = encoded[76:]
-	}
-	builder.WriteString(encoded)
-	return builder.String()
-}
-
-// GetEmailHistory retrieves email history for a user
-func (s *EmailService) GetEmailHistory(userID uuid.UUID, emailLogs *[]models.EmailLog) error {
-	return s.db.Where("user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?)",
-		userID, userID).
-		Order("created_at DESC").
-		Limit(100).
-		Find(emailLogs).Error
-}
-
-// GetEmailStatus retrieves the status of a specific email
-func (s *EmailService) GetEmailStatus(emailID, userID uuid.UUID) (*models.EmailLog, error) {
-	var emailLog models.EmailLog
-	err := s.db.Where("id = ? AND (user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))",
-		emailID, userID, userID).First(&emailLog).Error
-	if err != nil {
-		return nil, err
-	}
-	return &emailLog, nil
+	return "leapmailr.local"
 }

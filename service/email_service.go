@@ -2,7 +2,9 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
@@ -47,6 +49,19 @@ func (s *EmailServiceManager) CreateEmailService(req models.CreateEmailServiceRe
 		return nil, fmt.Errorf("failed to encrypt configuration: %w", err)
 	}
 
+	// The first service in a project becomes its default, so sending works right away.
+	if !req.IsDefault {
+		var n int64
+		if err := s.db.Model(&models.EmailService{}).Where("user_id = ? AND project_id IS NOT DISTINCT FROM ?", userID, req.ProjectID).Count(&n).Error; err != nil {
+			return nil, err
+		}
+		req.IsDefault = n == 0
+	}
+	webhookToken, err := generateRandomKey(24)
+	if err != nil {
+		return nil, err
+	}
+
 	// If this is set as default, unset other defaults (within the same project if projectID is provided)
 	if req.IsDefault {
 		query := s.db.Model(&models.EmailService{}).
@@ -66,16 +81,19 @@ func (s *EmailServiceManager) CreateEmailService(req models.CreateEmailServiceRe
 	}
 
 	emailService := models.EmailService{
-		UserID:        &userID,
-		ProjectID:     req.ProjectID,
-		Name:          req.Name,
-		Provider:      req.Provider,
-		Configuration: encryptedConfig,
-		FromEmail:     req.FromEmail,
-		FromName:      req.FromName,
-		ReplyToEmail:  req.ReplyToEmail,
-		IsDefault:     req.IsDefault,
-		Status:        "active",
+		UserID:           &userID,
+		ProjectID:        req.ProjectID,
+		Name:             req.Name,
+		Provider:         req.Provider,
+		Configuration:    encryptedConfig,
+		FromEmail:        req.FromEmail,
+		FromName:         req.FromName,
+		ReplyToEmail:     req.ReplyToEmail,
+		IsDefault:        req.IsDefault,
+		Status:           "active",
+		FailoverPriority: req.FailoverPriority,
+		MaxPerSecond:     req.MaxPerSecond,
+		WebhookToken:     webhookToken,
 	}
 
 	if err := s.db.Create(&emailService).Error; err != nil {
@@ -192,7 +210,7 @@ func (s *EmailServiceManager) UpdateEmailService(serviceID uuid.UUID, req models
 	if req.IsDefault != nil && *req.IsDefault {
 		// Unset other defaults
 		if err := s.db.Model(&models.EmailService{}).
-			Where("user_id = ? AND id != ? AND is_default = ?", userID, serviceID, true).
+			Where("user_id = ? AND id != ? AND is_default = ? AND project_id IS NOT DISTINCT FROM ?", userID, serviceID, true, service.ProjectID).
 			Update("is_default", false).Error; err != nil {
 			return nil, fmt.Errorf("failed to unset previous default: %w", err)
 		}
@@ -203,6 +221,12 @@ func (s *EmailServiceManager) UpdateEmailService(serviceID uuid.UUID, req models
 
 	if req.Status != "" {
 		service.Status = req.Status
+	}
+	if req.FailoverPriority != nil {
+		service.FailoverPriority = *req.FailoverPriority
+	}
+	if req.MaxPerSecond != nil {
+		service.MaxPerSecond = *req.MaxPerSecond
 	}
 
 	service.UpdatedAt = time.Now()
@@ -280,134 +304,37 @@ func (s *EmailServiceManager) TestEmailService(serviceID, userID uuid.UUID, req 
 		}, nil
 	}
 
-	// Actually send a test email
-	emailService := NewEmailService()
-
-	// Create a simple test email log
-	fromEmail := ""
-	if fe, ok := config["from_email"].(string); ok {
-		fromEmail = fe
-	}
-	if fromEmail == "" {
-		fromEmail = "noreply@example.com"
-	}
-
-	emailLog := models.EmailLog{
-		UserID:    &userID,
-		ServiceID: &service.ID,
-		FromEmail: fromEmail,
-		FromName:  "LeapMailr Test",
-		ToEmail:   req.ToEmail,
-		ToName:    "Test Recipient",
-		Subject:   "Test Email from LeapMailr",
-		Status:    "queued",
-		Metadata:  "{}", // Initialize with empty JSON object
-	}
-
-	if err := s.db.Create(&emailLog).Error; err != nil {
-		return &models.TestEmailServiceResponse{
-			Success: false,
-			Error:   fmt.Sprintf("Failed to create email log: %v", err),
-		}, nil
-	}
-
-	// Send test email
-	htmlContent := `
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 8px 8px; }
-        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; padding: 15px; border-radius: 4px; margin: 20px 0; }
-        .info { background: #fff; border: 1px solid #ddd; padding: 15px; border-radius: 4px; margin: 15px 0; }
-        .footer { text-align: center; color: #666; font-size: 12px; margin-top: 20px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>✅ Email Service Test</h1>
-        </div>
-        <div class="content">
-            <div class="success">
-                <strong>Success!</strong> Your email service is working correctly.
-            </div>
-            <p>This is a test email from your LeapMailr email service configuration.</p>
-            <div class="info">
-                <strong>Service Name:</strong> ` + service.Name + `<br>
-                <strong>Provider:</strong> ` + service.Provider + `<br>
-                <strong>Status:</strong> Active
-            </div>
-            <p>If you received this email, your SMTP configuration is set up correctly and you can start sending emails through LeapMailr!</p>
-        </div>
-        <div class="footer">
-            <p>This is an automated test email from LeapMailr</p>
-        </div>
-    </div>
-</body>
-</html>`
-
-	textContent := fmt.Sprintf(`EMAIL SERVICE TEST
-
-Success! Your email service is working correctly.
-
-This is a test email from your LeapMailr email service configuration.
-
-Service Name: %s
-Provider: %s
-Status: Active
-
-If you received this email, your SMTP configuration is set up correctly and you can start sending emails through LeapMailr!
-
----
-This is an automated test email from LeapMailr`, service.Name, service.Provider)
-
-	// Create a dummy template for test email (test emails don't use actual templates)
-	dummyTemplate := models.Template{
-		FromEmail:    service.FromEmail,
-		FromName:     service.FromName,
-		ReplyToEmail: service.ReplyToEmail,
-	}
-
-	// Send the email
-	err = emailService.sendEmailViaSMTP(service, dummyTemplate, emailLog, htmlContent, textContent, nil)
+	cfg, err := smtpConfigFor(service.Provider, config)
 	if err != nil {
-		emailLog.Status = "failed"
-		emailLog.ErrorMessage = err.Error()
-		s.db.Save(&emailLog)
-
-		// Update service with error
-		s.db.Model(&service).Updates(map[string]interface{}{
-			"status":     "error",
-			"last_error": err.Error(),
-		})
-
-		return &models.TestEmailServiceResponse{
-			Success: false,
-			Error:   fmt.Sprintf("Failed to send test email: %v", err),
-		}, nil
+		return &models.TestEmailServiceResponse{Success: false, Error: err.Error()}, nil
 	}
 
-	// Update email log as sent
-	emailLog.Status = "sent"
-	now := time.Now()
-	emailLog.SentAt = &now
-	s.db.Save(&emailLog)
+	emailLog := models.EmailLog{UserID: &userID, ServiceID: &service.ID, FromEmail: service.FromEmail, FromName: service.FromName,
+		ToEmail: req.ToEmail, Subject: "LeapMailr test email", Status: models.StatusSending, MessageID: uuid.NewString() + "@" + domainOf(service.FromEmail), Metadata: "{}"}
+	if err := s.db.Create(&emailLog).Error; err != nil {
+		return nil, err
+	}
+	r, err := renderEmail(models.Template{Subject: emailLog.Subject,
+		HTMLContent: `<p>It works. LeapMailr can send email through <strong>{{.name}}</strong>.</p>`,
+		TextContent: "It works. LeapMailr can send email through {{.name}}."}, "", map[string]interface{}{"name": service.Name})
+	if err != nil {
+		return nil, err
+	}
+	msg, err := buildMessage(outgoing{FromEmail: service.FromEmail, FromName: service.FromName, ToEmail: req.ToEmail,
+		ReplyTo: service.ReplyToEmail, Subject: r.Subject, HTML: r.HTML, Text: r.Text, MessageID: emailLog.MessageID})
+	if err != nil {
+		return nil, err
+	}
 
-	// Update service status
-	s.db.Model(&service).Updates(map[string]interface{}{
-		"status":     "active",
-		"last_error": "",
-	})
-
-	return &models.TestEmailServiceResponse{
-		Success: true,
-		Message: fmt.Sprintf("Test email sent successfully to %s", req.ToEmail),
-	}, nil
+	// Sent directly, not queued: the person is waiting to see whether it works.
+	if err := deliverSMTP(cfg, service.FromEmail, req.ToEmail, msg, nil); err != nil {
+		s.db.Model(&emailLog).Updates(map[string]interface{}{"status": models.StatusFailed, "error_message": err.Error()})
+		s.db.Model(&service).Updates(map[string]interface{}{"status": "error", "last_error": err.Error()})
+		return &models.TestEmailServiceResponse{Success: false, Error: "Failed to send test email: " + err.Error()}, nil
+	}
+	s.db.Model(&emailLog).Updates(map[string]interface{}{"status": models.StatusSent, "sent_at": time.Now()})
+	s.db.Model(&service).Updates(map[string]interface{}{"status": "active", "last_error": ""})
+	return &models.TestEmailServiceResponse{Success: true, Message: "Test email accepted by " + service.Name + " for " + req.ToEmail}, nil
 }
 
 // SetDefault sets an email service as the default
@@ -424,7 +351,7 @@ func (s *EmailServiceManager) SetDefault(serviceID, userID uuid.UUID) error {
 
 	// Unset all other defaults for this user
 	if err := s.db.Model(&models.EmailService{}).
-		Where("user_id = ? AND id != ?", userID, serviceID).
+		Where("user_id = ? AND id != ? AND project_id IS NOT DISTINCT FROM ?", userID, serviceID, service.ProjectID).
 		Update("is_default", false).Error; err != nil {
 		return fmt.Errorf("failed to unset previous defaults: %w", err)
 	}
@@ -437,42 +364,34 @@ func (s *EmailServiceManager) SetDefault(serviceID, userID uuid.UUID) error {
 	return nil
 }
 
-// GetDefaultService gets the default email service for a user
-func (s *EmailServiceManager) GetDefaultService(userID uuid.UUID) (*models.EmailService, error) {
-	var service models.EmailService
-	err := s.db.Where("user_id = ? AND is_default = ?", userID, true).First(&service).Error
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			// If no default, get the first active service
-			err = s.db.Where("user_id = ? AND status = ?", userID, "active").
-				Order("created_at ASC").
-				First(&service).Error
-			if err != nil {
-				return nil, fmt.Errorf("no email service configured")
-			}
-		} else {
-			return nil, fmt.Errorf("failed to get default service: %w", err)
-		}
-	}
-
-	return &service, nil
-}
-
 // Helper functions
 
 func (s *EmailServiceManager) toResponse(service *models.EmailService) *models.EmailServiceResponse {
 	response := &models.EmailServiceResponse{
-		ID:           service.ID,
-		Name:         service.Name,
-		Provider:     service.Provider,
-		FromEmail:    service.FromEmail,
-		FromName:     service.FromName,
-		ReplyToEmail: service.ReplyToEmail,
-		IsDefault:    service.IsDefault,
-		Status:       service.Status,
-		LastError:    service.LastError,
-		CreatedAt:    service.CreatedAt,
-		UpdatedAt:    service.UpdatedAt,
+		ID:               service.ID,
+		Name:             service.Name,
+		Provider:         service.Provider,
+		FromEmail:        service.FromEmail,
+		FromName:         service.FromName,
+		ReplyToEmail:     service.ReplyToEmail,
+		IsDefault:        service.IsDefault,
+		Status:           service.Status,
+		LastError:        service.LastError,
+		CreatedAt:        service.CreatedAt,
+		UpdatedAt:        service.UpdatedAt,
+		FailoverPriority: service.FailoverPriority,
+		MaxPerSecond:     service.MaxPerSecond,
+	}
+	if service.WebhookToken != "" {
+		kind := "generic"
+		var cfg smtpConfig
+		cfg, _ = parseSMTPConfig(service.Provider, service.Configuration)
+		for _, p := range []string{"sendgrid", "mailgun"} {
+			if service.Provider == p || strings.Contains(cfg.Host, p) {
+				kind = p
+			}
+		}
+		response.WebhookURL = utils.GetBaseURL() + "/api/v1/webhooks/" + kind + "/" + service.WebhookToken
 	}
 
 	// Add provider metadata (logo and color)
@@ -610,30 +529,33 @@ func validateRequiredFields(config map[string]interface{}, required []string) er
 }
 
 func (s *EmailServiceManager) validateConfiguration(provider string, config map[string]interface{}) error {
-	switch provider {
-	case "smtp":
-		// from_email is now a separate field on EmailService, not in configuration
-		return validateRequiredFields(config, []string{"host", "port", "username", "password"})
-
-	case "sendgrid", "resend":
-		// from_email is now a separate field on EmailService, not in configuration
-		return validateRequiredFields(config, []string{"api_key"})
-
-	case "mailgun":
-		// from_email is now a separate field on EmailService, not in configuration
-		return validateRequiredFields(config, []string{"domain", "api_key"})
-
-	case "ses":
-		// from_email is now a separate field on EmailService, not in configuration
-		return validateRequiredFields(config, []string{"region", "access_key", "secret_key"})
-
-	case "postmark":
-		// from_email is now a separate field on EmailService, not in configuration
-		return validateRequiredFields(config, []string{"server_token"})
-
-	default:
-		return fmt.Errorf("unsupported provider: %s", provider)
+	var err error
+	if host, _ := config["host"].(string); host != "" {
+		err = validateRequiredFields(config, []string{"host", "port"})
+	} else {
+		switch provider {
+		case "smtp":
+			err = validateRequiredFields(config, []string{"host", "port"})
+		case "sendgrid", "resend":
+			err = validateRequiredFields(config, []string{"api_key"})
+		case "ses":
+			err = validateRequiredFields(config, []string{"region", "access_key", "secret_key"})
+		case "postmark":
+			err = validateRequiredFields(config, []string{"server_token"})
+		case "mailgun":
+			err = errors.New("mailgun needs SMTP credentials: set host, port, username and password from your Mailgun domain settings")
+		default:
+			err = fmt.Errorf("unsupported provider: %s", provider)
+		}
 	}
+	if err != nil {
+		return err
+	}
+	cfg, err := smtpConfigFor(provider, config)
+	if err != nil {
+		return err
+	}
+	return validateSMTPPort(cfg.Port)
 }
 
 func maskString(s string) string {

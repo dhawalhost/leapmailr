@@ -1,8 +1,9 @@
 package middleware
 
 import (
-	"io"
+	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
@@ -19,7 +20,7 @@ func SecurityHeaders() gin.HandlerFunc {
 		// CSP - Content Security Policy
 		// Prevents XSS attacks by controlling which resources can be loaded
 		csp := "default-src 'self'; " +
-			"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com; " +
+			"script-src 'self'; " +
 			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 			"font-src 'self' https://fonts.gstatic.com; " +
 			"img-src 'self' data: https:; " +
@@ -79,7 +80,8 @@ func SecurityHeaders() gin.HandlerFunc {
 func RedirectToHTTPS(envMode string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Skip redirect in development mode
-		if envMode == "development" || envMode == "dev" {
+		// and for probes, which call the container directly over HTTP
+		if envMode == "development" || envMode == "dev" || strings.HasPrefix(c.Request.URL.Path, "/health") || c.Request.URL.Path == "/metrics" {
 			c.Next()
 			return
 		}
@@ -115,58 +117,27 @@ func RedirectToHTTPS(envMode string) gin.HandlerFunc {
 	}
 }
 
-// TrustedProxyHeaders sets up trusted proxy configuration
-// This is important when running behind load balancers or reverse proxies
-func TrustedProxyHeaders() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// Get real client IP from proxy headers
-		// Priority: X-Real-IP > X-Forwarded-For > RemoteAddr
-		if realIP := c.Request.Header.Get("X-Real-IP"); realIP != "" {
-			c.Set("ClientIP", realIP)
-		} else if forwardedFor := c.Request.Header.Get("X-Forwarded-For"); forwardedFor != "" {
-			// X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
-			// Take the first one (the original client)
-			c.Set("ClientIP", forwardedFor)
-		} else {
-			c.Set("ClientIP", c.ClientIP())
-		}
-
-		c.Next()
-	}
-}
-
-// RequestSizeLimit limits the size of incoming requests
-// Prevents DOS attacks via large payloads
+// RequestSizeLimit rejects bodies that are too large before anything reads them
 func RequestSizeLimit(maxSize int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Request.Body = MaxBytesReader(c.Writer, c.Request.Body, maxSize)
+		if c.Request.ContentLength > maxSize {
+			c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Request is too large"})
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSize)
 		c.Next()
 	}
 }
 
-// MaxBytesReader wraps http.MaxBytesReader for Gin
-type maxBytesReader struct {
-	r http.ResponseWriter
-	b io.ReadCloser
-	n int64
-}
-
-func MaxBytesReader(w http.ResponseWriter, r io.ReadCloser, n int64) io.ReadCloser {
-	return &maxBytesReader{w, r, n}
-}
-
-func (mbr *maxBytesReader) Read(p []byte) (n int, err error) {
-	if mbr.n <= 0 {
-		return 0, io.EOF
+// MetricsAuth protects /metrics with a bearer token. Without a token it is only
+// available in development.
+func MetricsAuth(token string, development bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		given := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if token == "" && development || token != "" && subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1 {
+			c.Next()
+			return
+		}
+		c.AbortWithStatus(http.StatusNotFound)
 	}
-	if int64(len(p)) > mbr.n {
-		p = p[0:mbr.n]
-	}
-	n, err = mbr.b.Read(p)
-	mbr.n -= int64(n)
-	return
-}
-
-func (mbr *maxBytesReader) Close() error {
-	return mbr.b.Close()
 }

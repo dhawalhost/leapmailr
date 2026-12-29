@@ -14,8 +14,8 @@ type APIKeyPair struct {
 	Name        string     `gorm:"type:varchar(255);not null" json:"name"`
 	Description string     `gorm:"type:text" json:"description,omitempty"`
 	PublicKey   string     `gorm:"type:varchar(100);uniqueIndex;not null" json:"public_key"`
-	PrivateKey  string     `gorm:"type:varchar(100);uniqueIndex;not null" json:"private_key"` // Only shown once on creation
-	Permissions string     `gorm:"type:jsonb" json:"permissions"`                             // JSON array of permissions
+	PrivateKey  string     `gorm:"type:varchar(100);uniqueIndex;not null" json:"-"` // SHA-256; the key itself is shown once
+	Permissions string     `gorm:"type:jsonb" json:"permissions"`                   // JSON array of permissions
 	IsActive    bool       `gorm:"default:true" json:"is_active"`
 	RateLimit   int        `gorm:"default:100" json:"rate_limit"` // Requests per minute
 	UsageCount  int64      `gorm:"default:0" json:"usage_count"`  // Total API calls made
@@ -59,8 +59,8 @@ func (l *APIKeyUsageLog) BeforeCreate(tx *gorm.DB) error {
 type CreateAPIKeyPairRequest struct {
 	Name        string     `json:"name" binding:"required"`
 	Description string     `json:"description,omitempty"`
-	Permissions []string   `json:"permissions,omitempty"`
-	RateLimit   int        `json:"rate_limit,omitempty"`
+	Permissions []string   `json:"permissions,omitempty" binding:"omitempty,dive,oneof=send full"`
+	RateLimit   int        `json:"rate_limit,omitempty" binding:"min=0,max=10000"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 }
 
@@ -68,7 +68,7 @@ type CreateAPIKeyPairRequest struct {
 type UpdateAPIKeyPairRequest struct {
 	Name        string   `json:"name,omitempty"`
 	Description string   `json:"description,omitempty"`
-	Permissions []string `json:"permissions,omitempty"`
+	Permissions []string `json:"permissions,omitempty" binding:"omitempty,dive,oneof=send full"`
 	RateLimit   int      `json:"rate_limit,omitempty"`
 	IsActive    *bool    `json:"is_active,omitempty"`
 }

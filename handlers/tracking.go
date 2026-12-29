@@ -6,12 +6,6 @@ import (
 	"github.com/dhawalhost/leapmailr/service"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-)
-
-// Tracking error messages
-const (
-	errAuthRequired = "Authentication required"
 )
 
 // TrackOpenHandler handles email open tracking via pixel
@@ -93,85 +87,44 @@ func TrackClickHandler(c *gin.Context) {
 	c.Redirect(http.StatusFound, originalURL)
 }
 
-// GetEmailAnalyticsHandler returns analytics for a specific email
+// GetEmailAnalyticsHandler returns analytics for one of the user's emails
 func GetEmailAnalyticsHandler(c *gin.Context) {
-	_, err := GetUserFromContext(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": errAuthRequired})
+	id, ok := pathID(c, "email_id")
+	if !ok {
 		return
 	}
-
-	emailIDStr := c.Param("email_id")
-	emailID, err := uuid.Parse(emailIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid email ID"})
-		return
-	}
-
-	// Note: Authorization check should verify email belongs to the authenticated user
-	// This should be implemented alongside the user authentication middleware
-
-	trackingService := service.NewEmailTrackingService()
-	analytics, err := trackingService.GetAnalytics(emailID)
+	analytics, err := service.NewEmailTrackingService().GetAnalytics(id, currentUser(c).ID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Analytics not found"})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data":   analytics,
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": analytics})
 }
 
-// GetCampaignAnalyticsHandler returns aggregated analytics for a campaign
+// GetCampaignAnalyticsHandler returns totals for one bulk send
 func GetCampaignAnalyticsHandler(c *gin.Context) {
-	_, err := GetUserFromContext(c)
+	id, ok := pathID(c, "campaign_id")
+	if !ok {
+		return
+	}
+	analytics, err := service.NewEmailTrackingService().GetCampaignAnalytics(id, currentUser(c).ID)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": errAuthRequired})
+		respondError(c, err)
 		return
 	}
-
-	campaignID := c.Param("campaign_id")
-	if campaignID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Campaign ID required"})
-		return
-	}
-
-	// Note: Campaign analytics aggregation requires a campaigns table and relationship mapping
-	// Future enhancement: Aggregate analytics across all emails in a campaign
-	c.JSON(http.StatusOK, gin.H{
-		"status":  "success",
-		"message": "Campaign analytics coming soon",
-		"data": gin.H{
-			"campaign_id": campaignID,
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": analytics})
 }
 
-// GetEmailTrackingEventsHandler returns detailed tracking events for an email
+// GetEmailTrackingEventsHandler returns the opens and clicks of one email
 func GetEmailTrackingEventsHandler(c *gin.Context) {
-	_, err := GetUserFromContext(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": errAuthRequired})
+	id, ok := pathID(c, "email_id")
+	if !ok {
 		return
 	}
-
-	emailIDStr := c.Param("email_id")
-	emailID, err := uuid.Parse(emailIDStr)
+	opens, clicks, err := service.NewEmailTrackingService().GetEvents(id, currentUser(c).ID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid email ID"})
+		respondError(c, err)
 		return
 	}
-
-	// Note: Detailed events retrieval needs to query email_open_events and email_click_events tables
-	// Future enhancement: Return full event history with timestamps, IPs, user agents, etc.
-	c.JSON(http.StatusOK, gin.H{
-		"status": "success",
-		"data": gin.H{
-			"email_id":     emailID,
-			"open_events":  []interface{}{},
-			"click_events": []interface{}{},
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "success", "data": gin.H{"email_id": id, "open_events": opens, "click_events": clicks}})
 }

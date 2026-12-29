@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # PostgreSQL Database
   postgres:
@@ -8,12 +6,12 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-leapmailr}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-leapmailr123}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run scripts/init-env.sh first}
       POSTGRES_DB: ${DB_NAME:-leapmailr}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     networks:
       - leapmailr-network
     healthcheck:
@@ -24,6 +22,7 @@ services:
 
   # Backend Service
   backend:
+    build: .
     image: leapmailr:local
     container_name: leapmailr
     restart: unless-stopped
@@ -33,11 +32,22 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${DB_USER:-leapmailr}
-      DB_PASSWORD: ${DB_PASSWORD:-leapmailr123}
+      DB_PASSWORD: ${DB_PASSWORD:?Run scripts/init-env.sh first}
       DB_NAME: ${DB_NAME:-leapmailr}
       PORT: 8080
       GIN_MODE: release
-      JWT_SECRET: ${JWT_SECRET:-change-this-secret-key}
+      ENV_MODE: ${ENV_MODE:-development}
+      DB_SSLMODE: disable
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      JWT_SECRET: ${JWT_SECRET:?Run scripts/init-env.sh first}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Run scripts/init-env.sh first}
+      ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
+      DEFAULT_SENDER_MAIL: ${DEFAULT_SENDER_MAIL:-}
+      SYSTEM_SMTP_URL: ${SYSTEM_SMTP_URL:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy

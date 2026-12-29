@@ -12,7 +12,7 @@ import (
 
 // GenerateAPIKeyPairHandler creates a new API key pair
 func GenerateAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	var req models.CreateAPIKeyPairRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -34,7 +34,7 @@ func GenerateAPIKeyPairHandler(c *gin.Context) {
 
 // ListAPIKeyPairsHandler lists all API key pairs for the user
 func ListAPIKeyPairsHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 
 	keyPairs, err := service.ListAPIKeyPairs(user.ID)
 	if err != nil {
@@ -50,7 +50,7 @@ func ListAPIKeyPairsHandler(c *gin.Context) {
 
 // GetAPIKeyPairHandler retrieves a single API key pair
 func GetAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})
@@ -68,7 +68,7 @@ func GetAPIKeyPairHandler(c *gin.Context) {
 
 // UpdateAPIKeyPairHandler updates an API key pair
 func UpdateAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})
@@ -91,7 +91,7 @@ func UpdateAPIKeyPairHandler(c *gin.Context) {
 
 // RevokeAPIKeyPairHandler revokes an API key pair
 func RevokeAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})
@@ -108,7 +108,7 @@ func RevokeAPIKeyPairHandler(c *gin.Context) {
 
 // DeleteAPIKeyPairHandler permanently deletes an API key pair
 func DeleteAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})
@@ -125,7 +125,7 @@ func DeleteAPIKeyPairHandler(c *gin.Context) {
 
 // RotateAPIKeyPairHandler rotates the private key of an API key pair
 func RotateAPIKeyPairHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})
@@ -146,7 +146,7 @@ func RotateAPIKeyPairHandler(c *gin.Context) {
 
 // GetAPIKeyUsageHandler retrieves usage statistics for an API key
 func GetAPIKeyUsageHandler(c *gin.Context) {
-	user := c.MustGet("user").(models.User)
+	user := currentUser(c)
 	keyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid key ID"})

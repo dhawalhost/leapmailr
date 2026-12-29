@@ -22,6 +22,11 @@ func ContentTypeValidator() gin.HandlerFunc {
 			return
 		}
 
+		if c.Request.ContentLength == 0 || isPublicForm(c.Request.URL.Path) || strings.HasPrefix(c.Request.URL.Path, "/api/v1/unsubscribe/") {
+			c.Next()
+			return
+		}
+
 		contentType := c.GetHeader("Content-Type")
 		if contentType == "" {
 			c.JSON(http.StatusBadRequest, gin.H{
@@ -32,7 +37,7 @@ func ContentTypeValidator() gin.HandlerFunc {
 		}
 
 		// Check if content type is in allowed list
-		allowedTypes := append(utils.JSONContentTypes, utils.MultipartContentTypes...)
+		allowedTypes := append(append([]string{}, utils.JSONContentTypes...), utils.MultipartContentTypes...)
 		if !utils.ValidateContentType(contentType, allowedTypes) {
 			c.JSON(http.StatusUnsupportedMediaType, gin.H{
 				"error": "Unsupported Content-Type. Use application/json or multipart/form-data",
@@ -43,97 +48,6 @@ func ContentTypeValidator() gin.HandlerFunc {
 
 		c.Next()
 	}
-}
-
-// InputSanitizer middleware sanitizes all request inputs
-func InputSanitizer() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// Only sanitize JSON requests
-		contentType := c.GetHeader("Content-Type")
-		if !utils.ValidateContentType(contentType, utils.JSONContentTypes) {
-			c.Next()
-			return
-		}
-
-		// Read the request body
-		body, err := io.ReadAll(c.Request.Body)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "Failed to read request body",
-			})
-			c.Abort()
-			return
-		}
-
-		// Close and restore the body
-		_ = c.Request.Body.Close()
-		c.Request.Body = io.NopCloser(bytes.NewBuffer(body)) // Parse JSON
-		var data map[string]interface{}
-		if err := json.Unmarshal(body, &data); err != nil {
-			// Not valid JSON, let the handler deal with it
-			c.Next()
-			return
-		}
-
-		// Sanitize all string values
-		sanitized := sanitizeMap(data)
-
-		// Convert back to JSON
-		sanitizedBody, err := json.Marshal(sanitized)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "Failed to process request",
-			})
-			c.Abort()
-			return
-		}
-
-		// Replace the request body with sanitized version
-		c.Request.Body = io.NopCloser(bytes.NewBuffer(sanitizedBody))
-		c.Request.ContentLength = int64(len(sanitizedBody))
-
-		c.Next()
-	}
-}
-
-// sanitizeMap recursively sanitizes all string values in a map
-func sanitizeMap(data map[string]interface{}) map[string]interface{} {
-	result := make(map[string]interface{})
-
-	for key, value := range data {
-		switch v := value.(type) {
-		case string:
-			result[key] = utils.SanitizeInput(v)
-		case map[string]interface{}:
-			result[key] = sanitizeMap(v)
-		case []interface{}:
-			result[key] = sanitizeSlice(v)
-		default:
-			result[key] = value
-		}
-	}
-
-	return result
-}
-
-// sanitizeSlice recursively sanitizes all string values in a slice
-func sanitizeSlice(data []interface{}) []interface{} {
-	result := make([]interface{}, len(data))
-
-	for i, value := range data {
-		switch v := value.(type) {
-		case string:
-			result[i] = utils.SanitizeInput(v)
-		case map[string]interface{}:
-			result[i] = sanitizeMap(v)
-		case []interface{}:
-			result[i] = sanitizeSlice(v)
-		default:
-			result[i] = value
-		}
-	}
-
-	return result
 }
 
 // XSSProtection middleware adds XSS protection headers

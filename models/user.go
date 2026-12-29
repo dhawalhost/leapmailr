@@ -14,7 +14,7 @@ type User struct {
 	FirstName     string    `json:"first_name"`
 	LastName      string    `json:"last_name"`
 	PlanType      string    `json:"plan_type" gorm:"default:'free'"` // free, professional, business, enterprise
-	APIKey        string    `json:"api_key" gorm:"uniqueIndex"`
+	APIKey        string    `json:"-" gorm:"uniqueIndex"`
 	PrivateKey    string    `json:"-"` // Encrypted
 	IsActive      bool      `json:"is_active" gorm:"default:true"`
 	EmailVerified bool      `json:"email_verified" gorm:"default:false"`
@@ -75,9 +75,10 @@ type UserOrganization struct {
 // AuthToken represents JWT tokens for authentication
 type AuthToken struct {
 	ID        uuid.UUID `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
-	UserID    uuid.UUID `json:"user_id" gorm:"type:uuid;not null"`
-	TokenType string    `json:"token_type"` // access, refresh
-	Token     string    `json:"-" gorm:"uniqueIndex"`
+	UserID    uuid.UUID `json:"user_id" gorm:"type:uuid;not null;index"`
+	TokenType string    `json:"token_type"`           // access, refresh
+	Token     string    `json:"-" gorm:"uniqueIndex"` // SHA-256 of the token
+	SessionID string    `json:"-" gorm:"index"`
 	ExpiresAt time.Time `json:"expires_at"`
 	IsRevoked bool      `json:"is_revoked" gorm:"default:false"`
 	CreatedAt time.Time `json:"created_at"`

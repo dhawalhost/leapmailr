@@ -42,7 +42,6 @@ print_error() {
 command_exists() {
     local cmd="$1"
     command -v "$cmd" >/dev/null 2>&1
-    return 0
 }
 
 # ==========================================
