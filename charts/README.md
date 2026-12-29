@@ -9,6 +9,17 @@ helm upgrade --install leapmailr ./charts \
   --namespace leapmailr --create-namespace
 ```
 
+## Private images
+
+If the image on `ghcr.io` is private, give the cluster a GitHub token with the `read:packages` scope:
+
+```bash
+kubectl create secret docker-registry ghcr -n leapmailr \
+  --docker-server=ghcr.io --docker-username=YOUR_GITHUB_NAME --docker-password=YOUR_TOKEN
+helm upgrade --install leapmailr ./charts -n leapmailr \
+  --set 'global.imagePullSecrets[0].name=ghcr'
+```
+
 ## Values model
 
 - `workloads.<name>` defines one component.

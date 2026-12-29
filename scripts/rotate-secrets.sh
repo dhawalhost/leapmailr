@@ -41,7 +41,7 @@ log "$SEPARATOR_LINE"
 # Check if running in production
 if [[ "$ENVIRONMENT" = "production" ]]; then
     read -p "WARNING: This will rotate production secrets. Continue? (yes/no): " -r
-    if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]]; then
+    if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]; then
         log "Rotation cancelled by user"
         exit 0
     fi
@@ -102,8 +102,15 @@ rotate_encryption_key() {
     local current_key
     current_key=$(grep "^ENCRYPTION_KEY=" "$ENV_FILE" | cut -d'=' -f2- || echo "")
     
+    # The server re-encrypts stored credentials at startup, reading them with
+    # ENCRYPTION_KEY_PREVIOUS. Without it they can't be read again.
+    if grep -q "^ENCRYPTION_KEY_PREVIOUS=." "$ENV_FILE"; then
+        error_exit "ENCRYPTION_KEY_PREVIOUS is still set. Restart the server to finish the last rotation, clear it, then run this again"
+    fi
     if [[ -n "$current_key" ]]; then
         backup_secret "ENCRYPTION_KEY" "$current_key"
+        sed -i "/^ENCRYPTION_KEY_PREVIOUS=/d" "$ENV_FILE"
+        echo "ENCRYPTION_KEY_PREVIOUS=$current_key" >> "$ENV_FILE"
     fi
     
     # Generate new 32-byte key, base64 encoded
@@ -117,7 +124,7 @@ rotate_encryption_key() {
     fi
     
     log "ENCRYPTION_KEY rotated successfully"
-    log "WARNING: You must re-encrypt existing encrypted data with the new key"
+    log "Restart the server to re-encrypt stored credentials, then clear ENCRYPTION_KEY_PREVIOUS"
     return 0
 }
 
