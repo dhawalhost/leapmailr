@@ -65,6 +65,17 @@ The API answers `202` with an `email_id`. `GET /api/v1/emails/{id}` returns the 
 
 Useful fields for `/email/send`: `service_id`, `schedule_at`, `attachments`, `reply_to`, `enable_tracking` and `include_unsubscribe`. Use `/email/send-bulk` with `recipients` for up to 1,000 people at a time.
 
+## Google
+
+Customers can sign in with Google and save a daily backup of their setup to their own Google Drive. Both stay hidden until you set this up:
+
+1. In the Google Cloud console, create a project, enable the Google Drive API and set up the Google Auth Platform with the user type External.
+2. Add the scopes `openid`, `userinfo.email`, `userinfo.profile` and `drive.file`.
+3. Create a client of type Web application with the redirect URI `https://your-api.example.com/api/v1/auth/google/callback`.
+4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and check that `BASE_URL` and `APP_URL` are right.
+
+A backup holds projects, providers, templates, forms, auto-replies and CAPTCHA settings. Provider logins in it are encrypted with `ENCRYPTION_KEY`, so they can only be restored on the same server.
+
 ## Contact forms
 
 Create a form in the dashboard and point your HTML at it:

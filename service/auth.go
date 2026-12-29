@@ -79,58 +79,9 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	// Generate API keys
-	apiKey, err := generateRandomKey(32)
+	user, err := s.createUser(models.User{Email: req.Email, PasswordHash: string(hashedPassword), FirstName: req.FirstName, LastName: req.LastName})
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate API key: %w", err)
-	}
-
-	privateKey, err := generateRandomKey(64)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate private key: %w", err)
-	}
-
-	// Encrypt private key (GAP-SEC-005)
-	encryption, err := utils.NewEncryptionService()
-	if err != nil {
-		return nil, fmt.Errorf("encryption service error: %w", err)
-	}
-	encryptedPrivateKey, err := encryption.Encrypt(privateKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt private key: %w", err)
-	}
-
-	// Create user
-	user := models.User{
-		Email:        req.Email,
-		PasswordHash: string(hashedPassword),
-		FirstName:    req.FirstName,
-		LastName:     req.LastName,
-		APIKey:       hashToken(apiKey),
-		PrivateKey:   encryptedPrivateKey,
-		PlanType:     "free",
-		IsActive:     true,
-	}
-
-	if err := s.db.Create(&user).Error; err != nil {
-		return nil, fmt.Errorf("failed to create user: %w", err)
-	}
-
-	// Store password hash in history (GAP-SEC-002)
-	passwordHistory := models.PasswordHistory{
-		UserID:       user.ID,
-		PasswordHash: string(hashedPassword),
-	}
-	if err := s.db.Create(&passwordHistory).Error; err != nil {
-		// Log but don't fail registration
-		fmt.Printf("Warning: Failed to create password history for user %s: %v\n", user.Email, err)
-	}
-
-	// Create default project for the user
-	_, err = CreateProject(user.ID, "Default Project", "Your default project", "#3b82f6", true)
-	if err != nil {
-		// Log the error but don't fail registration
-		fmt.Printf("Warning: Failed to create default project for user %s: %v\n", user.Email, err)
+		return nil, err
 	}
 
 	// Generate tokens
@@ -145,6 +96,54 @@ func (s *AuthService) Register(req models.RegisterRequest) (*models.AuthResponse
 		RefreshToken: refreshToken,
 		ExpiresIn:    expiresIn,
 	}, nil
+}
+
+// createUser saves a new account with its keys and first project.
+func (s *AuthService) createUser(user models.User) (models.User, error) {
+	// Generate API keys
+	apiKey, err := generateRandomKey(32)
+	if err != nil {
+		return models.User{}, fmt.Errorf("failed to generate API key: %w", err)
+	}
+
+	privateKey, err := generateRandomKey(64)
+	if err != nil {
+		return models.User{}, fmt.Errorf("failed to generate private key: %w", err)
+	}
+
+	// Encrypt private key (GAP-SEC-005)
+	encryption, err := utils.NewEncryptionService()
+	if err != nil {
+		return models.User{}, fmt.Errorf("encryption service error: %w", err)
+	}
+	encryptedPrivateKey, err := encryption.Encrypt(privateKey)
+	if err != nil {
+		return models.User{}, fmt.Errorf("failed to encrypt private key: %w", err)
+	}
+
+	user.APIKey, user.PrivateKey = hashToken(apiKey), encryptedPrivateKey
+	user.PlanType, user.IsActive = "free", true
+	if err := s.db.Create(&user).Error; err != nil {
+		return models.User{}, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	// Store password hash in history (GAP-SEC-002)
+	passwordHistory := models.PasswordHistory{
+		UserID:       user.ID,
+		PasswordHash: user.PasswordHash,
+	}
+	if err := s.db.Create(&passwordHistory).Error; err != nil {
+		// Log but don't fail registration
+		fmt.Printf("Warning: Failed to create password history for user %s: %v\n", user.Email, err)
+	}
+
+	// Create default project for the user
+	_, err = CreateProject(user.ID, "Default Project", "Your default project", "#3b82f6", true)
+	if err != nil {
+		// Log the error but don't fail registration
+		fmt.Printf("Warning: Failed to create default project for user %s: %v\n", user.Email, err)
+	}
+	return user, nil
 }
 
 // Login authenticates a user with account lockout protection (GAP-SEC-003)

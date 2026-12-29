@@ -40,6 +40,7 @@ var (
 	proc   *exec.Cmd
 	good   *mailServer
 	backup *mailServer
+	google *fakeGoogle
 	seq    int
 )
 
@@ -215,7 +216,7 @@ func TestMain(m *testing.M) {
 	if err := build.Run(); err != nil {
 		panic(err)
 	}
-	good, backup = newMailServer(), newMailServer()
+	good, backup, google = newMailServer(), newMailServer(), newFakeGoogle()
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	appPort := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
@@ -225,6 +226,7 @@ func TestMain(m *testing.M) {
 		"JWT_SECRET=e2e-secret-e2e-secret-e2e-secret-e2e", "ENCRYPTION_KEY=a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
 		"ALLOW_PRIVATE_SMTP=true", "RETRY_BASE_SECONDS=0.3", "RATE_LIMIT=100000", "TRUSTED_PROXIES=127.0.0.1",
 		"DEFAULT_SENDER_MAIL=system@example.org", "APP_URL=http://app.test",
+		"GOOGLE_CLIENT_ID=test-client", "GOOGLE_CLIENT_SECRET=test-secret", "GOOGLE_TEST_URL="+google.URL,
 		fmt.Sprintf("SYSTEM_SMTP_URL=smtp://u:p@127.0.0.1:%d?tls=off", good.port))
 	db, _ = sql.Open("postgres", dsn(name))
 	start()
@@ -449,6 +451,59 @@ func TestSendRendersSafelyAndTracks(t *testing.T) {
 	b.do(t, 404, "GET", "/api/v1/analytics/email/"+e, nil)
 	b.do(t, 404, "GET", "/api/v1/analytics/email/"+e+"/events", nil)
 	b.do(t, 404, "GET", "/api/v1/emails/"+e, nil)
+}
+
+func TestOverviewShowsWhichProviderCarriedTheEmail(t *testing.T) {
+	a := newAccount(t)
+	a.service(t, 1, M{"name": "Down"}) // nothing listens here
+	a.service(t, backup.port, M{"name": "Spare", "failover_priority": 1})
+	id := a.tmpl(t, "<p>x</p>", nil)
+	e := a.wait(t, a.send(t, M{"template_id": id, "to_email": "relay@example.com"}), "sent")
+	o := a.do(t, 200, "GET", "/api/v1/analytics/overview?days=7", nil)["data"].(M)
+	ps := o["providers"].([]any)
+	if len(ps) != 2 || o["rerouted"] != 1.0 {
+		t.Fatalf("overview %v (email %v)", o, e)
+	}
+	down, spare := ps[0].(M), ps[1].(M)
+	if down["name"] != "Down" || down["sent"] != 0.0 || down["problems"] != 1.0 || spare["name"] != "Spare" || spare["sent"] != 1.0 || len(spare["daily"].([]any)) != 1 {
+		t.Fatalf("providers %v", ps)
+	}
+	if ts := o["templates"].([]any); len(ts) != 1 || ts[0].(M)["sent"] != 1.0 {
+		t.Fatalf("templates %v", ts)
+	}
+	if h := a.do(t, 200, "GET", "/api/v1/emails?limit=5", nil)["data"].([]any); len(h[0].(M)["attempts"].([]any)) != 2 {
+		t.Fatalf("history has no attempts: %v", h)
+	}
+	b := newAccount(t)
+	if o := b.do(t, 200, "GET", "/api/v1/analytics/overview?days=7", nil)["data"].(M); len(o["providers"].([]any)) != 0 || o["rerouted"] != 0.0 {
+		t.Fatalf("another customer sees %v", o)
+	}
+}
+
+func TestDefaultProjectIncludesItemsWithoutAProject(t *testing.T) {
+	a := newAccount(t)
+	a.service(t, good.port, nil)
+	a.tmpl(t, "<p>x</p>", nil)
+	def := a.do(t, 200, "GET", "/api/v1/projects/default", nil)["id"].(string)
+	other := a.do(t, 201, "POST", "/api/v1/projects", M{"name": "Other", "color": "#123456"})["id"].(string)
+	for project, want := range map[string]int{def: 1, other: 0} {
+		if n := len(a.do(t, 200, "GET", "/api/v1/email-services?project_id="+project, nil)["services"].([]any)); n != want {
+			t.Fatalf("services: got %d, want %d", n, want)
+		}
+		list, _ := a.do(t, 200, "GET", "/api/v1/templates?project_id="+project, nil)["data"].([]any)
+		if len(list) != want {
+			t.Fatalf("templates: got %d, want %d", len(list), want)
+		}
+	}
+}
+
+func TestProjectWithProvidersCannotBeDeleted(t *testing.T) {
+	a := newAccount(t)
+	id := a.do(t, 201, "POST", "/api/v1/projects", M{"name": "Other", "color": "#123456"})["id"].(string)
+	svc := a.service(t, good.port, M{"project_id": id})
+	a.do(t, 409, "DELETE", "/api/v1/projects/"+id, nil)
+	a.do(t, 200, "DELETE", "/api/v1/email-services/"+svc["id"].(string), nil)
+	a.do(t, 200, "DELETE", "/api/v1/projects/"+id, nil)
 }
 
 func TestHeadersCannotBeInjected(t *testing.T) {

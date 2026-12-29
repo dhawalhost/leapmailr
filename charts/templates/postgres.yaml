@@ -109,6 +109,8 @@ spec:
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
+      # A stuck copy must not block the following nights.
+      activeDeadlineSeconds: 3600
       backoffLimit: 2
       template:
         metadata:

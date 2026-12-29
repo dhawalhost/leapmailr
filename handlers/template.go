@@ -377,31 +377,26 @@ func GetTemplateCategoriesHandler(c *gin.Context) {
 			"id":          "contact_form",
 			"name":        "Contact Forms",
 			"description": "Contact form templates for collecting user inquiries",
-			"icon":        "📧",
 		},
 		{
 			"id":          "transactional",
 			"name":        "Transactional",
 			"description": "Order confirmations, password resets, account notifications",
-			"icon":        "🔔",
 		},
 		{
 			"id":          "newsletter",
 			"name":        "Newsletters",
 			"description": "Newsletter and content distribution templates",
-			"icon":        "📰",
 		},
 		{
 			"id":          "notification",
 			"name":        "Notifications",
 			"description": "User notifications, alerts, and team invitations",
-			"icon":        "🔔",
 		},
 		{
 			"id":          "custom",
 			"name":        "Custom",
 			"description": "Your custom-built templates",
-			"icon":        "✨",
 		},
 	}
 

@@ -130,6 +130,9 @@ func UpdateProject(projectID, userID uuid.UUID, name, description, color string,
 	return project, nil
 }
 
+// ErrProjectInUse means the project still has providers or templates.
+var ErrProjectInUse = errors.New("delete its providers and templates first")
+
 // DeleteProject deletes a project (soft delete)
 func DeleteProject(projectID, userID uuid.UUID) error {
 	db := database.GetDB()
@@ -138,6 +141,17 @@ func DeleteProject(projectID, userID uuid.UUID) error {
 	project, err := GetProjectByID(projectID, userID)
 	if err != nil {
 		return err
+	}
+
+	// Providers and templates would disappear from every page with their project.
+	for _, item := range []any{&models.EmailService{}, &models.Template{}} {
+		var count int64
+		if err := db.Model(item).Where("project_id = ?", projectID).Count(&count).Error; err != nil {
+			return fmt.Errorf("failed to check the project: %w", err)
+		}
+		if count > 0 {
+			return ErrProjectInUse
+		}
 	}
 
 	// Prevent deletion of default project if it's the only one

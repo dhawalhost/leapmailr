@@ -123,7 +123,7 @@ func (s *EmailServiceManager) ListEmailServices(userID uuid.UUID, filters models
 	query := s.db.Where("user_id = ?", userID)
 
 	if filters.ProjectID != nil {
-		query = query.Where("project_id = ?", *filters.ProjectID)
+		query = inProject(query, *filters.ProjectID)
 	}
 
 	if filters.Provider != "" {

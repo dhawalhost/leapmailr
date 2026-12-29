@@ -5,6 +5,7 @@ Run on your own machine:
 
     python3 scripts/vault-load.py           everything the app needs
     python3 scripts/vault-load.py backup    Google Drive sign-in for off-server backups
+    python3 scripts/vault-load.py google    Google sign-in and Drive backups for customers
 
 It asks for a Vault token that may manage policies and sign-in roles. Secrets are
 never printed or written to disk. Safe to run again: keys already in Vault are
@@ -152,15 +153,32 @@ def backup_keys(token):
     print("Done. The backup sign-in is in Vault.")
 
 
+def google_keys(token):
+    """The Google client that lets customers sign in and save backups to their Drive."""
+    path = f"secret/data/{APP}/leapmailr-backend-secrets"
+    app = stored(token, f"{APP}/leapmailr-backend-secrets")
+    if not app:
+        sys.exit("Run this without 'google' first. It creates the keys the server needs.")
+    client_id = input("Google client ID (ends in .apps.googleusercontent.com): ").strip()
+    if not client_id.endswith(".apps.googleusercontent.com"):
+        sys.exit("That is not a Google client ID.")
+    client_secret = getpass.getpass("Google client secret (hidden): ").strip()
+    if not client_secret:
+        sys.exit("The client secret is needed.")
+    app.update(GOOGLE_CLIENT_ID=client_id, GOOGLE_CLIENT_SECRET=client_secret)
+    call(token, "POST", path, {"data": app})
+    print("Done. The server uses it after its next restart.")
+
+
 def main():
-    if sys.argv[1:] not in ([], ["backup"]):
-        sys.exit("Usage: vault-load.py [backup]")
+    if sys.argv[1:] not in ([], ["backup"], ["google"]):
+        sys.exit("Usage: vault-load.py [backup|google]")
     if not ADDR.startswith("https://") and not ADDR.startswith("http://127.0.0.1"):
         sys.exit("VAULT_ADDR must be https.")
     token = os.environ.get("VAULT_TOKEN") or getpass.getpass(f"Vault token for {ADDR} (hidden): ")
 
     if sys.argv[1:]:
-        return backup_keys(token)
+        return {"backup": backup_keys, "google": google_keys}[sys.argv[1]](token)
 
     app = stored(token, f"{APP}/leapmailr-backend-secrets")
     kept = bool(app)

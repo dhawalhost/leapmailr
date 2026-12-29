@@ -169,6 +169,16 @@ func (s *AuthService) ResetPassword(token, password, ip, agent string) error {
 		if err != nil {
 			return err
 		}
+		if !user.EmailVerified {
+			// Someone else may have registered this address. Remove what would
+			// still let them in or send them the owner's data.
+			for _, sql := range []string{"UPDATE users SET google_sub = NULL WHERE id = ?", "UPDATE api_key_pairs SET is_active = false WHERE user_id = ?",
+				"DELETE FROM drive_connections WHERE user_id = ?"} {
+				if err := tx.Exec(sql, user.ID).Error; err != nil {
+					return err
+				}
+			}
+		}
 		if err := tx.Model(user).Updates(map[string]interface{}{"password_hash": string(hash), "failed_login_attempts": 0,
 			"locked_until": nil, "email_verified": true}).Error; err != nil {
 			return err
