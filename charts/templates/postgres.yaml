@@ -1,0 +1,148 @@
+{{- with .Values.postgres }}
+{{- if .enabled }}
+{{- $db := index $.Values.workloads.backend.env "DB_NAME" }}
+{{- $user := index $.Values.workloads.backend.env "DB_USER" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: leapmailr-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    # Removing the application must not delete the data.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: leapmailr-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector: {app: leapmailr-db}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: leapmailr-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  serviceName: leapmailr-db
+  replicas: 1
+  selector:
+    matchLabels: {app: leapmailr-db}
+  template:
+    metadata:
+      labels: {app: leapmailr-db}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: postgres
+          image: {{ .image }}
+          env:
+            - {name: POSTGRES_DB, value: {{ $db | quote }}}
+            - {name: POSTGRES_USER, value: {{ $user | quote }}}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, {{ $user | quote }}, -d, {{ $db | quote }}]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, {{ $user | quote }}, -d, {{ $db | quote }}]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources: {{- toYaml .resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: leapmailr-db}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: leapmailr-db
+spec:
+  podSelector:
+    matchLabels: {app: leapmailr-db}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: {{ include "leapmailr.name" $ }}, app.kubernetes.io/component: backend}
+        - podSelector:
+            matchLabels: {app: leapmailr-db-backup}
+      ports:
+        - {protocol: TCP, port: 5432}
+{{- if .backup.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: leapmailr-db-backup
+spec:
+  schedule: {{ .backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: {app: leapmailr-db-backup}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: backup
+              image: {{ .image }}
+              command: [sh, -ec]
+              args:
+                - |
+                  file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
+                  pg_dump -Fc -f "$file.part"
+                  pg_restore --list "$file.part" >/dev/null
+                  mv "$file.part" "$file"
+                  rm -f /backups/*.part
+                  ls -1t /backups/*.dump | tail -n +{{ add1 .backup.keep }} | xargs -r rm -f
+                  ls -lh /backups
+              env:
+                - {name: PGHOST, value: leapmailr-db}
+                - {name: PGUSER, value: {{ $user | quote }}}
+                - {name: PGDATABASE, value: {{ $db | quote }}}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+              securityContext:
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - {name: data, mountPath: /backups, subPath: backups}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: leapmailr-db}
+{{- end }}
+{{- end }}
+{{- end }}

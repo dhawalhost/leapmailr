@@ -2,7 +2,9 @@ global:
   nameOverride: ""
   fullnameOverride: ""
 
-  imagePullSecrets: []
+  # The images are private. The secret is copied from Vault, see externalSecrets.
+  imagePullSecrets:
+    - name: ghcr
 
   labels: {}
   annotations: {}
@@ -45,7 +47,7 @@ workloads:
 
     image:
       repository: ghcr.io/dhawalhost/leapmailr
-      tag: "v0.3.3"
+      tag: "v0.3.4"
       pullPolicy: IfNotPresent
 
     containerPort: 8080
@@ -57,28 +59,51 @@ workloads:
 
     ingress:
       enabled: true
-      className: ""
-      annotations: {}
+      className: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+        nginx.ingress.kubernetes.io/proxy-body-size: 35m  # room for attachments
       hosts:
         - host: api.leapmailr.dhawalhost.com
           paths:
             - path: /
               pathType: Prefix
               servicePort: 8080
-      tls: []
+      tls:
+        - secretName: leapmailr-api-tls
+          hosts: [api.leapmailr.dhawalhost.com]
 
     env:
       ENV_MODE: production
       PORT: "8080"
+      BASE_URL: https://api.leapmailr.dhawalhost.com
+      # The dashboard's address. Browsers block the dashboard if this is wrong.
+      APP_URL: https://leapmailr.dhawalhost.com
+      ALLOWED_ORIGINS: https://leapmailr.dhawalhost.com
+      # The ingress controller's network, so rate limits see real visitor addresses.
+      TRUSTED_PROXIES: 10.0.0.0/8
+      DB_HOST: leapmailr-db
+      DB_PORT: "5432"
+      DB_USER: leapmailr
+      DB_NAME: leapmailr
+      DB_SSLMODE: disable  # the database is only reachable inside the cluster
+      DB_TIMEZONE: UTC
+      JWT_EXPIRATION_HOURS: "1"
+      JWT_REFRESH_DAYS: "30"
+      COMPANY_NAME: LeapMailr
+      DEFAULT_SENDER_MAIL: noreply@dhawalhost.com
+      CONTACT_MAIL: contact@dhawalhost.com
+      LOGO_URL: https://leapmailr.dhawalhost.com/assets/logo.png
+      RATE_LIMIT: "300"
 
-    # Load non-secret config + secrets from existing K8s objects
+    # DB_PASSWORD, JWT_SECRET, ENCRYPTION_KEY and SYSTEM_SMTP_URL
     envFrom:
-      - configMapRef:
-          name: leapmailr-backend-config
       - secretRef:
           name: leapmailr-backend-secrets
 
-    resources: {}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 512Mi}
 
     livenessProbe:
       httpGet:
@@ -97,3 +122,30 @@ workloads:
       periodSeconds: 10
       timeoutSeconds: 2
       failureThreshold: 6
+
+# Copies secrets from Vault with the External Secrets operator. Load them first
+# with scripts/vault-load.py. Turn this off to create the Secrets by hand.
+externalSecrets:
+  enabled: true
+  server: http://vault.vault.svc:8200
+  mount: secret               # a KV version 2 store
+  prefix: leapmailr           # secrets live at <mount>/<prefix>/<name>
+  role: leapmailr             # Vault Kubernetes sign-in role
+  serviceAccount: leapmailr-vault
+
+# PostgreSQL in the cluster. Turn it off to use a hosted database, and set
+# DB_HOST and DB_SSLMODE above.
+postgres:
+  enabled: true
+  image: postgres:17-alpine
+  storage: 10Gi
+  storageClass: ""            # empty: the cluster's default
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # A nightly dump, kept on the same disk. It undoes mistakes but not a lost
+  # disk: copy the dumps somewhere else too.
+  backup:
+    enabled: true
+    schedule: "30 20 * * *"   # UTC
+    keep: 14
