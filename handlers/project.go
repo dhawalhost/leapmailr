@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/dhawalhost/leapmailr/service"
@@ -141,7 +142,10 @@ func DeleteProject(c *gin.Context) {
 		return
 	}
 
-	if err := service.DeleteProject(projectID, user.ID); err != nil {
+	if err := service.DeleteProject(projectID, user.ID); errors.Is(err, service.ErrProjectInUse) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	} else if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
