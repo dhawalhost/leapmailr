@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"github.com/dhawalhost/leapmailr/config"
@@ -73,7 +72,6 @@ type GoogleTrip struct {
 	Purpose  string    `json:"purpose"`
 	UserID   uuid.UUID `json:"user_id"`
 	State    string    `json:"state"`
-	Nonce    string    `json:"nonce"`
 	Verifier string    `json:"verifier"`
 	Expires  time.Time `json:"expires"`
 }
@@ -87,7 +85,7 @@ func StartGoogle(purpose string, userID uuid.UUID) (address, cookie string, err 
 		return "", "", err
 	}
 	trip := GoogleTrip{Purpose: purpose, UserID: userID, Expires: time.Now().Add(googleTripMax)}
-	for _, field := range []*string{&trip.State, &trip.Nonce, &trip.Verifier} {
+	for _, field := range []*string{&trip.State, &trip.Verifier} {
 		if *field, err = generateRandomKey(32); err != nil {
 			return "", "", err
 		}
@@ -106,7 +104,7 @@ func StartGoogle(purpose string, userID uuid.UUID) (address, cookie string, err 
 	challenge := sha256.Sum256([]byte(trip.Verifier))
 	q := url.Values{
 		"client_id": {id}, "redirect_uri": {googleRedirect()}, "response_type": {"code"}, "scope": {"openid email profile"},
-		"state": {trip.State}, "nonce": {trip.Nonce}, "prompt": {"select_account"},
+		"state": {trip.State}, "prompt": {"select_account"},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}
 	if purpose == GoogleDrive {
@@ -143,8 +141,6 @@ type GooglePerson struct {
 	Domain        string `json:"hd"` // set for Google Workspace accounts
 	FirstName     string `json:"given_name"`
 	LastName      string `json:"family_name"`
-	Nonce         string `json:"nonce"`
-	jwt.RegisteredClaims
 }
 
 // ownsAddress reports whether Google itself runs this mailbox. For other
@@ -156,7 +152,6 @@ func (p GooglePerson) ownsAddress() bool {
 type googleTokens struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
-	IDToken      string `json:"id_token"`
 	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 }
@@ -191,28 +186,26 @@ func googleToken(ctx context.Context, form url.Values) (*googleTokens, error) {
 	return &t, nil
 }
 
-// finishGoogle swaps the code from Google for tokens and reads who signed in.
+// finishGoogle swaps the code from Google for tokens and asks Google who signed in.
 func finishGoogle(ctx context.Context, trip *GoogleTrip, code string) (*googleTokens, *GooglePerson, error) {
-	id, _, err := googleClient()
-	if err != nil {
-		return nil, nil, err
-	}
 	t, err := googleToken(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code},
 		"redirect_uri": {googleRedirect()}, "code_verifier": {trip.Verifier}})
 	if err != nil {
 		return nil, nil, err
 	}
-	// The ID token came straight from Google over HTTPS, so its signature adds
-	// nothing (OpenID Connect Core 3.1.3.7). Its contents still have to match.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, googleURL("openidconnect.googleapis.com", "/v1/userinfo"), nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+t.AccessToken)
+	res, err := googleHTTP.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("google did not answer: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
 	var p GooglePerson
-	if _, _, err := jwt.NewParser().ParseUnverified(t.IDToken, &p); err != nil {
-		return nil, nil, fmt.Errorf("google ID token: %w", err)
-	}
-	if err := jwt.NewValidator(jwt.WithAudience(id), jwt.WithExpirationRequired()).Validate(p); err != nil {
-		return nil, nil, fmt.Errorf("google ID token: %w", err)
-	}
-	if p.Issuer != "https://accounts.google.com" && p.Issuer != "accounts.google.com" || p.Nonce != trip.Nonce || p.Sub == "" {
-		return nil, nil, errors.New("google ID token does not match this sign-in")
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&p); err != nil || res.StatusCode != http.StatusOK || p.Sub == "" {
+		return nil, nil, fmt.Errorf("google did not say who signed in (%d): %v", res.StatusCode, err)
 	}
 	return t, &p, nil
 }

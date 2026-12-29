@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,20 +16,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/pquerna/otp/totp"
 )
 
 // fakeGoogle stands in for Google's sign-in, token and Drive servers.
 type fakeGoogle struct {
 	*httptest.Server
-	mu      sync.Mutex
-	person  M      // who signs in next
-	nonce   string // from the last trip
-	scope   string
-	revoked bool
-	files   map[string]*driveFile
-	order   []string
+	mu        sync.Mutex
+	person    M      // who signs in next
+	challenge string // from the last trip
+	scope     string
+	revoked   bool
+	files     map[string]*driveFile
+	order     []string
 }
 
 type driveFile struct {
@@ -58,12 +59,11 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
 			answer(200, M{"access_token": "drive-token"})
 			return
 		}
-		claims := jwt.MapClaims{"iss": "https://accounts.google.com", "aud": "test-client", "exp": time.Now().Add(time.Hour).Unix(), "nonce": g.nonce}
-		for k, v := range g.person {
-			claims[k] = v
+		if sum := sha256.Sum256([]byte(r.Form.Get("code_verifier"))); base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+			answer(400, M{"error": "invalid_grant"})
+			return
 		}
-		id, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("x"))
-		answer(200, M{"access_token": "drive-token", "refresh_token": "lasting", "id_token": id, "scope": g.scope})
+		answer(200, M{"access_token": "drive-token", "refresh_token": "lasting", "scope": g.scope})
 		return
 	}
 	if r.URL.Path == "/revoke" {
@@ -72,6 +72,10 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get("Authorization") != "Bearer drive-token" {
 		answer(401, M{"error": M{"message": "no"}})
+		return
+	}
+	if r.URL.Path == "/v1/userinfo" {
+		answer(200, g.person)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/drive/v3/files/")
@@ -164,7 +168,7 @@ func trip(t *testing.T, a *account, start string, person M) (string, http.Header
 		t.Fatalf("bad Google address %q", address)
 	}
 	google.set(func() {
-		google.person, google.nonce, google.scope = person, u.Query().Get("nonce"), u.Query().Get("scope")
+		google.person, google.challenge, google.scope = person, u.Query().Get("code_challenge"), u.Query().Get("scope")
 	})
 	code, _, back := call(t, "GET", "/api/v1/auth/google/callback?code=c&state="+u.Query().Get("state"), nil, "Cookie", cookies(h))
 	if code != 303 {
@@ -271,14 +275,14 @@ func TestGoogleAnswerMustMatchTheTrip(t *testing.T) {
 			t.Fatalf("%s: %s", name, back.Get("Location"))
 		}
 	}
-	for name, bad := range map[string]M{"nonce": {"nonce": "x"}, "audience": {"aud": "someone-else"}, "issuer": {"iss": "https://evil.example"}, "expiry": {"exp": 1}} {
-		p := person(unique("s"), unique("n")+"@gmail.com", true)
-		for k, v := range bad {
-			p[k] = v
-		}
-		if to, _ := trip(t, nil, "/api/v1/auth/google", p); to != "/login/google?error=failed" {
-			t.Fatalf("%s: %s", name, to)
-		}
+	// A code from another trip, and an answer without a person.
+	google.set(func() { google.challenge = "other" })
+	_, _, back := call(t, "GET", "/api/v1/auth/google/callback?code=c&state="+u.Query().Get("state"), nil, "Cookie", cookies(h))
+	if !strings.HasSuffix(back.Get("Location"), "?error=failed") {
+		t.Fatal(back.Get("Location"))
+	}
+	if to, _ := trip(t, nil, "/api/v1/auth/google", M{"email": "x@gmail.com", "email_verified": true}); to != "/login/google?error=failed" {
+		t.Fatal(to)
 	}
 }
 
@@ -413,7 +417,7 @@ func TestDriveScheduleAndDisconnect(t *testing.T) {
 	_, out, h := call(t, "POST", "/api/v1/backups/connect", nil, "Authorization", b.auth())
 	u, _ := url.Parse(out["url"].(string))
 	google.set(func() {
-		google.person, google.nonce, google.scope = person("q", "q@gmail.com", true), u.Query().Get("nonce"), "openid email"
+		google.person, google.challenge, google.scope = person("q", "q@gmail.com", true), u.Query().Get("code_challenge"), "openid email"
 	})
 	_, _, back := call(t, "GET", "/api/v1/auth/google/callback?code=c&state="+u.Query().Get("state"), nil, "Cookie", cookies(h))
 	if !strings.HasSuffix(back.Get("Location"), "/backups?error=refused") {
