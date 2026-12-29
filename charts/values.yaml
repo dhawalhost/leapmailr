@@ -47,7 +47,7 @@ workloads:
 
     image:
       repository: ghcr.io/dhawalhost/leapmailr
-      tag: "v0.4.0"
+      tag: "v0.4.1"
       pullPolicy: IfNotPresent
 
     containerPort: 8080
@@ -143,9 +143,16 @@ postgres:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
-  # A nightly dump, kept on the same disk. It undoes mistakes but not a lost
-  # disk: copy the dumps somewhere else too.
+  # A nightly dump, kept on the same disk and copied to Google Drive.
   backup:
     enabled: true
     schedule: "30 20 * * *"   # UTC
     keep: 14
+    offsite:
+      enabled: true
+      image: rclone/rclone:1.71.0
+      folder: LeapMailr server backups   # in the My Drive of the account that signed in
+      keepDays: 30
+      # Keys CLIENT_ID, CLIENT_SECRET and TOKEN, loaded into Vault with:
+      # scripts/vault-load.py backup
+      vaultEntry: leapmailr-backup

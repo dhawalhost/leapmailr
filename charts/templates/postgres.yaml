@@ -109,6 +109,8 @@ spec:
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
+      # A stuck copy must not block the following nights.
+      activeDeadlineSeconds: 3600
       backoffLimit: 2
       template:
         metadata:
@@ -116,33 +118,68 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          {{- if .backup.offsite.enabled }}
+          initContainers:
+            {{- include "leapmailr.dump" (dict "pg" . "user" $user "db" $db) | nindent 12 }}
           containers:
-            - name: backup
-              image: {{ .image }}
+            # Copies any dump that isn't in the folder yet, so a failed night
+            # catches up. Old ones are deleted only after the copy worked, and
+            # stay in the Drive trash for a while.
+            - name: offsite
+              image: {{ .backup.offsite.image }}
               command: [sh, -ec]
               args:
                 - |
-                  file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
-                  pg_dump -Fc -f "$file.part"
-                  pg_restore --list "$file.part" >/dev/null
-                  mv "$file.part" "$file"
-                  rm -f /backups/*.part
-                  ls -1t /backups/*.dump | tail -n +{{ add1 .backup.keep }} | xargs -r rm -f
-                  ls -lh /backups
+                  rclone copy /backups "drive:$FOLDER" --include 'leapmailr-*.dump' --checksum -v
+                  rclone check /backups "drive:$FOLDER" --include 'leapmailr-*.dump' --one-way
+                  rclone delete "drive:$FOLDER" --include 'leapmailr-*.dump' --min-age {{ .backup.offsite.keepDays }}d -v
               env:
-                - {name: PGHOST, value: leapmailr-db}
-                - {name: PGUSER, value: {{ $user | quote }}}
-                - {name: PGDATABASE, value: {{ $db | quote }}}
-                - name: PGPASSWORD
+                - {name: FOLDER, value: {{ .backup.offsite.folder | quote }}}
+                - {name: RCLONE_CONFIG_DRIVE_TYPE, value: drive}
+                # Only files this job created, never the rest of the Drive.
+                - {name: RCLONE_CONFIG_DRIVE_SCOPE, value: drive.file}
+                {{- range $k := list "CLIENT_ID" "CLIENT_SECRET" "TOKEN" }}
+                - name: RCLONE_CONFIG_DRIVE_{{ $k }}
                   valueFrom:
-                    secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+                    secretKeyRef: {name: {{ $.Values.postgres.backup.offsite.vaultEntry }}, key: {{ $k }}}
+                {{- end }}
               securityContext:
                 allowPrivilegeEscalation: false
               volumeMounts:
-                - {name: data, mountPath: /backups, subPath: backups}
+                - {name: data, mountPath: /backups, subPath: backups, readOnly: true}
+          {{- else }}
+          containers:
+            {{- include "leapmailr.dump" (dict "pg" . "user" $user "db" $db) | nindent 12 }}
+          {{- end }}
           volumes:
             - name: data
               persistentVolumeClaim: {claimName: leapmailr-db}
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- define "leapmailr.dump" -}}
+- name: backup
+  image: {{ .pg.image }}
+  command: [sh, -ec]
+  args:
+    - |
+      file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
+      pg_dump -Fc -f "$file.part"
+      pg_restore --list "$file.part" >/dev/null
+      mv "$file.part" "$file"
+      rm -f /backups/*.part
+      ls -1t /backups/*.dump | tail -n +{{ add1 .pg.backup.keep }} | xargs -r rm -f
+      ls -lh /backups
+  env:
+    - {name: PGHOST, value: leapmailr-db}
+    - {name: PGUSER, value: {{ .user | quote }}}
+    - {name: PGDATABASE, value: {{ .db | quote }}}
+    - name: PGPASSWORD
+      valueFrom:
+        secretKeyRef: {name: leapmailr-backend-secrets, key: DB_PASSWORD}
+  securityContext:
+    allowPrivilegeEscalation: false
+  volumeMounts:
+    - {name: data, mountPath: /backups, subPath: backups}
+{{- end -}}
