@@ -143,13 +143,13 @@ postgres:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
-  # A nightly dump, kept on the same disk and copied to Google Drive.
+  # A nightly dump, kept on the same disk. Turn on offsite to copy it to Google Drive.
   backup:
     enabled: true
     schedule: "30 20 * * *"   # UTC
     keep: 14
     offsite:
-      enabled: true
+      enabled: false   # needs a Google login in Vault first, see below
       image: rclone/rclone:1.71.0
       folder: LeapMailr server backups   # in the My Drive of the account that signed in
       keepDays: 30
