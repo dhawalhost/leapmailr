@@ -2,7 +2,6 @@ package database
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/models"
@@ -56,7 +55,6 @@ func InitDatabase() error {
 		return fmt.Errorf("failed to migrate data: %w", err)
 	}
 
-	log.Println("Database initialized successfully")
 	return nil
 }
 

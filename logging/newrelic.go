@@ -1,8 +1,6 @@
 package logging
 
 import (
-	"fmt"
-
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/newrelic/go-agent/v3/newrelic"
 	"go.uber.org/zap"
@@ -39,23 +37,5 @@ func InitNewRelic(logger *zap.Logger) *newrelic.Application {
 	}
 
 	logger.Info("New Relic APM initialized successfully")
-	return app
-}
-
-// Deprecated: Use InitNewRelic instead
-func AddNewRelic() *newrelic.Application {
-	fmt.Println("Warning: AddNewRelic is deprecated, use InitNewRelic instead")
-	var conf = config.GetConfig()
-	if conf.NRLicense == "" {
-		panic("license not found")
-	}
-	app, err := newrelic.NewApplication(
-		newrelic.ConfigAppName("leapmailr"),
-		newrelic.ConfigLicense(conf.NRLicense),
-		newrelic.ConfigAppLogForwardingEnabled(true),
-	)
-	if err != nil {
-		panic(err)
-	}
 	return app
 }

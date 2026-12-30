@@ -2,7 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,7 +15,7 @@ import (
 // CreateContact creates a new contact or updates existing one
 func CreateContact(req models.CreateContactRequest, userID uuid.UUID) (*models.ContactResponse, error) {
 	if req.Email == "" {
-		return nil, errors.New("email is required")
+		return nil, invalid("email is required")
 	}
 
 	// Normalize email
@@ -218,7 +217,7 @@ func UpdateContact(contactID uuid.UUID, userID uuid.UUID, req models.UpdateConta
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("contact not found")
+		return missing("contact")
 	}
 
 	return nil
@@ -231,7 +230,7 @@ func DeleteContact(contactID uuid.UUID, userID uuid.UUID) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("contact not found")
+		return missing("contact")
 	}
 	return nil
 }

@@ -52,7 +52,7 @@ func CreateProject(c *gin.Context) {
 
 	project, err := service.CreateProject(user.ID, req.Name, req.Description, req.Color, req.IsDefault)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -69,7 +69,7 @@ func GetProjects(c *gin.Context) {
 
 	projects, err := service.GetUserProjects(user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -121,7 +121,7 @@ func UpdateProject(c *gin.Context) {
 
 	project, err := service.UpdateProject(projectID, user.ID, req.Name, req.Description, req.Color, req.IsDefault)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -146,7 +146,7 @@ func DeleteProject(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -168,7 +168,7 @@ func SetDefaultProject(c *gin.Context) {
 	}
 
 	if err := service.SetDefaultProject(projectID, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -188,7 +188,7 @@ func GetDefaultProject(c *gin.Context) {
 		// If no default project, try to ensure one exists
 		project, err = service.EnsureDefaultProject(user.ID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			respondError(c, err)
 			return
 		}
 	}

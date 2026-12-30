@@ -32,7 +32,7 @@ func CreateEmailServiceHandler(c *gin.Context) {
 
 	response, err := emailServiceManager.CreateEmailService(req, userUUID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -95,7 +95,7 @@ func ListEmailServicesHandler(c *gin.Context) {
 
 	services, err := emailServiceManager.ListEmailServices(userUUID, filters)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -159,7 +159,7 @@ func UpdateEmailServiceHandler(c *gin.Context) {
 
 	response, err := emailServiceManager.UpdateEmailService(serviceID, req, userUUID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -187,7 +187,7 @@ func DeleteEmailServiceHandler(c *gin.Context) {
 	userUUID := userData.ID
 
 	if err := emailServiceManager.DeleteEmailService(serviceID, userUUID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -222,7 +222,7 @@ func TestEmailServiceHandler(c *gin.Context) {
 
 	response, err := emailServiceManager.TestEmailService(serviceID, userUUID, req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -250,7 +250,7 @@ func SetDefaultServiceHandler(c *gin.Context) {
 	userUUID := userData.ID
 
 	if err := emailServiceManager.SetDefault(serviceID, userUUID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

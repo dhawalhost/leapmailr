@@ -98,28 +98,6 @@ func SanitizeSearchQuery(query string) (string, error) {
 	return cleaned, nil
 }
 
-// ValidateAlphanumeric validates string contains only alphanumeric + allowed chars
-func ValidateAlphanumeric(value string, maxLength int, allowedChars string, fieldName string) error {
-	if len(value) == 0 {
-		return fmt.Errorf("%s cannot be empty", fieldName)
-	}
-
-	if len(value) > maxLength {
-		return fmt.Errorf("%s exceeds maximum length of %d", fieldName, maxLength)
-	}
-
-	// Build allowed character set
-	allowed := allowedChars + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
-	for _, char := range value {
-		if !strings.ContainsRune(allowed, char) {
-			return fmt.Errorf("%s contains invalid characters", fieldName)
-		}
-	}
-
-	return nil
-}
-
 // ValidateTrackingID validates tracking pixel/link IDs
 // Should be alphanumeric with hyphens and underscores, reasonable length
 func ValidateTrackingID(id string) error {
@@ -233,50 +211,4 @@ func ValidateBooleanParam(value string, fieldName string) (bool, error) {
 	default:
 		return false, fmt.Errorf("invalid %s: must be true/false, 1/0, or yes/no", fieldName)
 	}
-}
-
-// ValidateStringLength validates string length constraints
-func ValidateStringLength(value string, minLength, maxLength int, fieldName string) error {
-	length := len(value)
-
-	if minLength > 0 && length < minLength {
-		return fmt.Errorf("%s must be at least %d characters", fieldName, minLength)
-	}
-
-	if maxLength > 0 && length > maxLength {
-		return fmt.Errorf("%s must be at most %d characters", fieldName, maxLength)
-	}
-
-	return nil
-}
-
-// SanitizeFilename sanitizes filenames to prevent path traversal
-func SanitizeFilename(filename string) (string, error) {
-	if filename == "" {
-		return "", errors.New("filename cannot be empty")
-	}
-
-	// Remove path separators
-	filename = strings.ReplaceAll(filename, "/", "")
-	filename = strings.ReplaceAll(filename, "\\", "")
-	filename = strings.ReplaceAll(filename, "..", "")
-
-	// Remove control characters
-	filename = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, filename)
-
-	// Max length
-	if len(filename) > 255 {
-		return "", errors.New("filename too long (max 255 characters)")
-	}
-
-	if filename == "" {
-		return "", errors.New("filename contains only invalid characters")
-	}
-
-	return filename, nil
 }

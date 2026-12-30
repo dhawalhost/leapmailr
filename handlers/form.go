@@ -88,7 +88,7 @@ func submitForm(c *gin.Context, key string, fields map[string]interface{}) bool 
 		return false
 	}
 	err := service.NewFormService().Submit(key, c.GetHeader("Origin"), fields)
-	if errors.Is(err, service.ErrNotFound) {
+	if service.IsNotFound(err) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "This form doesn't exist or is turned off"})
 		return false
 	}

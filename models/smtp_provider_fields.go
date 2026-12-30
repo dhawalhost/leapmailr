@@ -127,32 +127,6 @@ func RegionField(label, defaultValue, description string) SMTPProviderField {
 	}
 }
 
-// TextFieldWithDefault creates a text field with a default value
-func TextFieldWithDefault(key, label, placeholder, description, defaultValue string) SMTPProviderField {
-	return SMTPProviderField{
-		Key:         key,
-		Label:       label,
-		Type:        "text",
-		Required:    true,
-		Placeholder: placeholder,
-		Description: description,
-		Default:     defaultValue,
-	}
-}
-
-// NumberField creates a number input field
-func NumberField(key, label, placeholder, description, defaultValue string) SMTPProviderField {
-	return SMTPProviderField{
-		Key:         key,
-		Label:       label,
-		Type:        "number",
-		Required:    true,
-		Placeholder: placeholder,
-		Description: description,
-		Default:     defaultValue,
-	}
-}
-
 // StandardSMTPFields returns the most common field set for SMTP providers
 // (from_email, username as email, password)
 func StandardSMTPFields(emailPlaceholder, emailDescription string) []SMTPProviderField {

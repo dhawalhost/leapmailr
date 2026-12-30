@@ -1,19 +1,22 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/dhawalhost/leapmailr/message"
 	"github.com/dhawalhost/leapmailr/models"
+	"github.com/dhawalhost/leapmailr/provider"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -33,13 +36,13 @@ func hashToken(t string) string {
 
 // systemMail reads SYSTEM_SMTP_URL, for example
 // smtp://user:password@smtp.example.com:587 (or smtps:// for port 465).
-func systemMail() (smtpConfig, string, error) {
+func systemMail() (provider.Sender, string, error) {
 	u, err := url.Parse(os.Getenv("SYSTEM_SMTP_URL"))
 	from := os.Getenv("DEFAULT_SENDER_MAIL")
 	if err != nil || u.Host == "" || from == "" {
-		return smtpConfig{}, "", ErrSystemMail
+		return nil, "", ErrSystemMail
 	}
-	cfg := smtpConfig{Host: u.Hostname(), Port: 587, Username: u.User.Username(), UseTLS: u.Query().Get("tls") != "off"}
+	cfg := provider.Config{Host: u.Hostname(), Port: 587, Username: u.User.Username(), UseTLS: u.Query().Get("tls") != "off"}
 	cfg.Password, _ = u.User.Password()
 	if u.Scheme == "smtps" {
 		cfg.Port, cfg.UseSSL = 465, true
@@ -47,7 +50,7 @@ func systemMail() (smtpConfig, string, error) {
 	if p, err := strconv.Atoi(u.Port()); err == nil {
 		cfg.Port = p
 	}
-	return cfg, from, nil
+	return provider.SMTP(cfg), from, nil
 }
 
 func appURL() string {
@@ -58,7 +61,7 @@ func appURL() string {
 }
 
 func (s *AuthService) sendAccountEmail(user models.User, purpose, path, subject, intro, button string, life time.Duration) error {
-	cfg, from, err := systemMail()
+	mailbox, from, err := systemMail()
 	if err != nil {
 		return err
 	}
@@ -77,26 +80,26 @@ func (s *AuthService) sendAccountEmail(user models.User, purpose, path, subject,
 	}
 	// The token goes in the fragment, which browsers don't send to servers or log.
 	link := appURL() + path + "#token=" + token
-	return sendNotice(cfg, from, user, notice{subject, intro, link, button, "If you didn't ask for this, you can ignore this email."})
+	return sendNotice(mailbox, from, user, notice{subject, intro, link, button, "If you didn't ask for this, you can ignore this email."})
 }
 
 // notice is a short email from LeapMailr to an account holder.
 type notice struct{ subject, body, link, button, footer string }
 
-func sendNotice(cfg smtpConfig, from string, user models.User, n notice) error {
-	r, err := renderEmail(models.Template{Subject: "{{.subject}}",
-		HTMLContent: `<p>Hi {{.name}},</p><p>{{.body}}</p><p><a href="{{.link}}">{{.button}}</a></p><p>{{.footer}}</p>`,
-		TextContent: "Hi {{.name}},\n\n{{.body}}\n\n{{.link}}\n\n{{.footer}}\n"}, "",
+func sendNotice(mailbox provider.Sender, from string, user models.User, n notice) error {
+	r, err := message.Render(message.Content{Subject: "{{.subject}}",
+		HTML: `<p>Hi {{.name}},</p><p>{{.body}}</p><p><a href="{{.link}}">{{.button}}</a></p><p>{{.footer}}</p>`,
+		Text: "Hi {{.name}},\n\n{{.body}}\n\n{{.link}}\n\n{{.footer}}\n"},
 		map[string]interface{}{"subject": n.subject, "name": user.FirstName, "body": n.body, "link": n.link, "button": n.button, "footer": n.footer})
 	if err != nil {
 		return err
 	}
-	msg, err := buildMessage(outgoing{FromEmail: from, FromName: "LeapMailr", ToEmail: user.Email, Subject: r.Subject,
-		HTML: r.HTML, Text: r.Text, MessageID: uuid.NewString() + "@" + domainOf(from)})
+	msg, err := message.Build(message.Message{FromEmail: from, FromName: "LeapMailr", ToEmail: user.Email, Subject: r.Subject,
+		HTML: r.HTML, Text: r.Text, MessageID: message.NewID(from)})
 	if err != nil {
 		return err
 	}
-	return deliverSMTP(cfg, from, user.Email, msg, nil)
+	return mailbox.Send(context.Background(), provider.Envelope{From: from, To: user.Email, Data: msg})
 }
 
 // SendPasswordReset emails a reset link. It returns nil for unknown addresses
@@ -116,7 +119,7 @@ func (s *AuthService) SendPasswordReset(email string) error {
 	go func() { // answer in the same time whether or not the account exists
 		if err := s.sendAccountEmail(user, purposeReset, "/reset-password", "Reset your LeapMailr password",
 			"Use this link within one hour to choose a new password.", "Choose a new password", time.Hour); err != nil {
-			fmt.Printf("password reset email failed: %v\n", err)
+			zap.S().Errorf("password reset email failed: %v", err)
 		}
 	}()
 	return nil

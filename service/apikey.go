@@ -125,7 +125,7 @@ func UpdateAPIKeyPair(keyID uuid.UUID, userID uuid.UUID, req models.UpdateAPIKey
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("API key not found")
+		return missing("API key")
 	}
 
 	return nil
@@ -145,7 +145,7 @@ func RevokeAPIKeyPair(keyID uuid.UUID, userID uuid.UUID) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("API key not found")
+		return missing("API key")
 	}
 
 	return nil
@@ -158,7 +158,7 @@ func DeleteAPIKeyPair(keyID uuid.UUID, userID uuid.UUID) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errors.New("API key not found")
+		return missing("API key")
 	}
 
 	return nil
@@ -224,27 +224,12 @@ func KeyAllows(kp *models.APIKeyPair, permission string) bool {
 	return false
 }
 
-// LogAPIKeyUsage logs API key usage
-func LogAPIKeyUsage(keyID uuid.UUID, endpoint, method string, statusCode int, ipAddress, userAgent string, responseMs int64) error {
-	log := models.APIKeyUsageLog{
-		APIKeyID:   keyID,
-		Endpoint:   endpoint,
-		Method:     method,
-		StatusCode: statusCode,
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-		ResponseMs: responseMs,
-	}
-
-	return database.DB.Create(&log).Error
-}
-
 // GetAPIKeyUsageStats retrieves usage statistics for an API key
 func GetAPIKeyUsageStats(keyID uuid.UUID, userID uuid.UUID, limit int) ([]models.APIKeyUsageLog, error) {
 	// Verify the key belongs to the user
 	var keyPair models.APIKeyPair
 	if err := database.DB.Where("id = ? AND user_id = ?", keyID, userID).First(&keyPair).Error; err != nil {
-		return nil, errors.New("API key not found")
+		return nil, missing("API key")
 	}
 
 	var logs []models.APIKeyUsageLog

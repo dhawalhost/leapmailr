@@ -2,13 +2,13 @@ package handlers
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/models"
@@ -45,7 +45,7 @@ func AuthOptionsHandler(c *gin.Context) {
 func GoogleSignInHandler(c *gin.Context) {
 	address, cookie, err := service.StartGoogle(service.GoogleSignIn, uuid.Nil)
 	if err != nil {
-		log.Printf("google sign-in: %v", err)
+		zap.S().Errorf("google sign-in: %v", err)
 		dashboard(c, "/login/google?error=off")
 		return
 	}
@@ -98,10 +98,10 @@ func googleProblem(err error) string {
 		return "unverified"
 	case errors.Is(err, service.ErrGoogleTaken):
 		return "taken"
-	case errors.Is(err, service.ErrInvalidRequest):
+	case service.IsInvalid(err):
 		return "refused"
 	}
-	log.Printf("google: %v", err)
+	zap.S().Errorf("google: %v", err)
 	return "failed"
 }
 
@@ -173,10 +173,10 @@ func driveProblem(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrDriveOff):
 		c.JSON(http.StatusConflict, gin.H{"error": "Connect your Google Drive first"})
-	case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrInvalidRequest):
+	case service.IsNotFound(err), service.IsInvalid(err):
 		respondError(c, err)
 	default:
-		log.Printf("drive: %v", err)
+		zap.S().Errorf("drive: %v", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Google Drive could not be reached. Please try again, or connect it again."})
 	}
 }
@@ -193,7 +193,7 @@ func BackupStatusHandler(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		log.Printf("drive: %v", err)
+		zap.S().Errorf("drive: %v", err)
 	}
 	if files == nil {
 		files = []service.DriveFile{}

@@ -2,10 +2,10 @@ package database
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/utils"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -93,7 +93,7 @@ func rotateEncryptionKey(tx *gorm.DB) error {
 		}
 	}
 	if total > 0 {
-		log.Printf("Re-encrypted %d values with the new ENCRYPTION_KEY. You can now remove ENCRYPTION_KEY_PREVIOUS.", total)
+		zap.S().Infof("Re-encrypted %d values with the new ENCRYPTION_KEY. You can now remove ENCRYPTION_KEY_PREVIOUS.", total)
 	}
 	return nil
 }

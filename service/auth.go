@@ -15,6 +15,7 @@ import (
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -134,14 +135,14 @@ func (s *AuthService) createUser(user models.User) (models.User, error) {
 	}
 	if err := s.db.Create(&passwordHistory).Error; err != nil {
 		// Log but don't fail registration
-		fmt.Printf("Warning: Failed to create password history for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not create password history for user %s: %v", user.ID, err)
 	}
 
 	// Create default project for the user
 	_, err = CreateProject(user.ID, "Default Project", "Your default project", "#3b82f6", true)
 	if err != nil {
 		// Log the error but don't fail registration
-		fmt.Printf("Warning: Failed to create default project for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not create default project for user %s: %v", user.ID, err)
 	}
 	return user, nil
 }
@@ -224,7 +225,7 @@ func (s *AuthService) handleFailedLogin(user *models.User, now time.Time, ipAddr
 
 	// Save failed attempt count
 	if err := s.db.Save(user).Error; err != nil {
-		fmt.Printf("Warning: Failed to update failed login count for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not update failed login count for user %s: %v", user.ID, err)
 	}
 
 	// Log failed login
@@ -239,7 +240,7 @@ func (s *AuthService) lockAccount(user *models.User, now time.Time, lockoutMinut
 	user.LockedUntil = &lockoutUntil
 
 	if err := s.db.Save(user).Error; err != nil {
-		fmt.Printf("Warning: Failed to lock account for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not lock account for user %s: %v", user.ID, err)
 	}
 
 	auditService := NewAuditService()
@@ -263,7 +264,7 @@ func (s *AuthService) handleSuccessfulLogin(user *models.User, now time.Time, ip
 	user.LastLoginSuccess = &now
 
 	if err := s.db.Save(user).Error; err != nil {
-		fmt.Printf("Warning: Failed to reset failed login count for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not reset failed login count for user %s: %v", user.ID, err)
 	}
 
 	// Generate tokens
@@ -639,7 +640,7 @@ func (s *AuthService) ChangePassword(userID uuid.UUID, oldPassword, newPassword,
 
 	// Revoke all existing tokens to force re-login
 	if err := s.revokeUserTokens(userID); err != nil {
-		fmt.Printf("Warning: Failed to revoke tokens for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not revoke tokens for user %s: %v", user.ID, err)
 	}
 
 	// Log successful password change
@@ -714,7 +715,7 @@ func (s *AuthService) updatePasswordHistory(userID uuid.UUID, user *models.User,
 		PasswordHash: string(hashedPassword),
 	}
 	if err := s.db.Create(&newHistory).Error; err != nil {
-		fmt.Printf("Warning: Failed to create password history for user %s: %v\n", user.Email, err)
+		zap.S().Errorf("could not create password history for user %s: %v", user.ID, err)
 	}
 
 	// Clean up old password history (keep only last 5)

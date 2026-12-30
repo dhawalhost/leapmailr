@@ -45,7 +45,7 @@ func AddBulkSuppressionsHandler(c *gin.Context) {
 	suppressionService := service.NewSuppressionService()
 	added, err := suppressionService.AddBulkSuppressions(req, userData.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -89,7 +89,7 @@ func ListSuppressionsHandler(c *gin.Context) {
 	suppressionService := service.NewSuppressionService()
 	suppressions, total, err := suppressionService.ListSuppressions(userData.ID, filters)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -135,7 +135,7 @@ func CheckSuppressionHandler(c *gin.Context) {
 	suppressionService := service.NewSuppressionService()
 	isSuppressed, suppression, err := suppressionService.IsEmailSuppressed(email, userData.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

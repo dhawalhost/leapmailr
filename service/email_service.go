@@ -1,14 +1,16 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
+	"github.com/dhawalhost/leapmailr/message"
 	"github.com/dhawalhost/leapmailr/models"
+	"github.com/dhawalhost/leapmailr/provider"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -109,7 +111,7 @@ func (s *EmailServiceManager) GetEmailService(serviceID, userID uuid.UUID) (*mod
 	err := s.db.Where("id = ? AND user_id = ?", serviceID, userID).First(&service).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("email service not found")
+			return nil, missing("email service")
 		}
 		return nil, fmt.Errorf("failed to get email service: %w", err)
 	}
@@ -162,7 +164,7 @@ func (s *EmailServiceManager) UpdateEmailService(serviceID uuid.UUID, req models
 	err := s.db.Where("id = ? AND user_id = ?", serviceID, userID).First(&service).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("email service not found")
+			return nil, missing("email service")
 		}
 		return nil, fmt.Errorf("failed to get email service: %w", err)
 	}
@@ -245,7 +247,7 @@ func (s *EmailServiceManager) DeleteEmailService(serviceID, userID uuid.UUID) er
 		return fmt.Errorf("failed to delete email service: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("email service not found")
+		return missing("email service")
 	}
 	return nil
 }
@@ -304,30 +306,30 @@ func (s *EmailServiceManager) TestEmailService(serviceID, userID uuid.UUID, req 
 		}, nil
 	}
 
-	cfg, err := smtpConfigFor(service.Provider, config)
+	sender, err := provider.New(service.Provider, config)
 	if err != nil {
 		return &models.TestEmailServiceResponse{Success: false, Error: err.Error()}, nil
 	}
 
 	emailLog := models.EmailLog{UserID: &userID, ServiceID: &service.ID, FromEmail: service.FromEmail, FromName: service.FromName,
-		ToEmail: req.ToEmail, Subject: "LeapMailr test email", Status: models.StatusSending, MessageID: uuid.NewString() + "@" + domainOf(service.FromEmail), Metadata: "{}"}
+		ToEmail: req.ToEmail, Subject: "LeapMailr test email", Status: models.StatusSending, MessageID: message.NewID(service.FromEmail), Metadata: "{}"}
 	if err := s.db.Create(&emailLog).Error; err != nil {
 		return nil, err
 	}
-	r, err := renderEmail(models.Template{Subject: emailLog.Subject,
-		HTMLContent: `<p>It works. LeapMailr can send email through <strong>{{.name}}</strong>.</p>`,
-		TextContent: "It works. LeapMailr can send email through {{.name}}."}, "", map[string]interface{}{"name": service.Name})
+	r, err := message.Render(message.Content{Subject: emailLog.Subject,
+		HTML: `<p>It works. LeapMailr can send email through <strong>{{.name}}</strong>.</p>`,
+		Text: "It works. LeapMailr can send email through {{.name}}."}, map[string]interface{}{"name": service.Name})
 	if err != nil {
 		return nil, err
 	}
-	msg, err := buildMessage(outgoing{FromEmail: service.FromEmail, FromName: service.FromName, ToEmail: req.ToEmail,
+	msg, err := message.Build(message.Message{FromEmail: service.FromEmail, FromName: service.FromName, ToEmail: req.ToEmail,
 		ReplyTo: service.ReplyToEmail, Subject: r.Subject, HTML: r.HTML, Text: r.Text, MessageID: emailLog.MessageID})
 	if err != nil {
 		return nil, err
 	}
 
 	// Sent directly, not queued: the person is waiting to see whether it works.
-	if err := deliverSMTP(cfg, service.FromEmail, req.ToEmail, msg, nil); err != nil {
+	if err := sender.Send(context.Background(), provider.Envelope{From: service.FromEmail, To: req.ToEmail, Data: msg}); err != nil {
 		s.db.Model(&emailLog).Updates(map[string]interface{}{"status": models.StatusFailed, "error_message": err.Error()})
 		s.db.Model(&service).Updates(map[string]interface{}{"status": "error", "last_error": err.Error()})
 		return &models.TestEmailServiceResponse{Success: false, Error: "Failed to send test email: " + err.Error()}, nil
@@ -345,7 +347,7 @@ func (s *EmailServiceManager) SetDefault(serviceID, userID uuid.UUID) error {
 	err := s.db.Where("id = ? AND user_id = ?", serviceID, userID).First(&service).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return fmt.Errorf("email service not found")
+			return missing("email service")
 		}
 		return fmt.Errorf("failed to get email service: %w", err)
 	}
@@ -385,10 +387,9 @@ func (s *EmailServiceManager) toResponse(service *models.EmailService) *models.E
 	}
 	if service.WebhookToken != "" {
 		kind := "generic"
-		var cfg smtpConfig
-		cfg, _ = parseSMTPConfig(service.Provider, service.Configuration)
+		host := provider.Host(service.Provider, service.Configuration)
 		for _, p := range []string{"sendgrid", "mailgun"} {
-			if service.Provider == p || strings.Contains(cfg.Host, p) {
+			if service.Provider == p || strings.Contains(host, p) {
 				kind = p
 			}
 		}
@@ -523,18 +524,18 @@ func (s *EmailServiceManager) createConfigPreview(provider string, config map[st
 func validateRequiredFields(config map[string]interface{}, required []string) error {
 	for _, field := range required {
 		if _, ok := config[field]; !ok {
-			return fmt.Errorf("missing required field: %s", field)
+			return invalid("missing required field: %s", field)
 		}
 	}
 	return nil
 }
 
-func (s *EmailServiceManager) validateConfiguration(provider string, config map[string]interface{}) error {
+func (s *EmailServiceManager) validateConfiguration(kind string, config map[string]interface{}) error {
 	var err error
 	if host, _ := config["host"].(string); host != "" {
 		err = validateRequiredFields(config, []string{"host", "port"})
 	} else {
-		switch provider {
+		switch kind {
 		case "smtp":
 			err = validateRequiredFields(config, []string{"host", "port"})
 		case "sendgrid", "resend":
@@ -544,19 +545,16 @@ func (s *EmailServiceManager) validateConfiguration(provider string, config map[
 		case "postmark":
 			err = validateRequiredFields(config, []string{"server_token"})
 		case "mailgun":
-			err = errors.New("mailgun needs SMTP credentials: set host, port, username and password from your Mailgun domain settings")
+			err = invalid("mailgun needs SMTP credentials: set host, port, username and password from your Mailgun domain settings")
 		default:
-			err = fmt.Errorf("unsupported provider: %s", provider)
+			err = invalid("unsupported provider: %s", kind)
 		}
 	}
 	if err != nil {
 		return err
 	}
-	cfg, err := smtpConfigFor(provider, config)
-	if err != nil {
-		return err
-	}
-	return validateSMTPPort(cfg.Port)
+	_, err = provider.New(kind, config)
+	return err
 }
 
 func maskString(s string) string {

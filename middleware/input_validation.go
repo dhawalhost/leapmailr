@@ -50,14 +50,6 @@ func ContentTypeValidator() gin.HandlerFunc {
 	}
 }
 
-// XSSProtection middleware adds XSS protection headers
-func XSSProtection() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Header("X-XSS-Protection", "1; mode=block")
-		c.Next()
-	}
-}
-
 // ValidateEmailAttachments middleware validates email attachment content types and sizes
 func ValidateEmailAttachments() gin.HandlerFunc {
 	return func(c *gin.Context) {

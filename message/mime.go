@@ -1,127 +1,25 @@
-package service
+// Package message turns templates into finished emails.
+package message
 
 import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
-	htmltemplate "html/template"
+	"io"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
-	"regexp"
 	"strings"
-	texttemplate "text/template"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
 )
 
-var (
-	// {{name}} is accepted as a shorthand for {{.name}}.
-	bareVariable = regexp.MustCompile(`\{\{\s*([A-Za-z_]\w*)\s*\}\}`)
-	fieldName    = regexp.MustCompile(`\.([A-Za-z_]\w*)`)
-	// Outlook conditional comments. html/template removes comments, so these
-	// are swapped for markers while rendering.
-	outlookComment = regexp.MustCompile(`(?i)<!--\[if [^\]]*\]>(?:<!-->|-->)?|(?:<!--)?<!\[endif\]-->`)
-	lineBreaks     = strings.NewReplacer("\r", " ", "\n", " ", "\x00", "")
-)
-
-var templateKeywords = map[string]bool{"end": true, "else": true, "break": true, "continue": true}
-
-func normaliseTemplate(src string) string {
-	return bareVariable.ReplaceAllStringFunc(src, func(m string) string {
-		name := bareVariable.FindStringSubmatch(m)[1]
-		if templateKeywords[name] {
-			return m
-		}
-		return "{{." + name + "}}"
-	})
-}
-
-// withDefaults makes variables that the caller left out render as empty.
-func withDefaults(src string, params map[string]interface{}) map[string]interface{} {
-	out := make(map[string]interface{}, len(params))
-	for k, v := range params {
-		if v == nil {
-			v = ""
-		}
-		out[k] = v
-	}
-	for _, m := range fieldName.FindAllStringSubmatch(src, -1) {
-		if _, ok := out[m[1]]; !ok {
-			out[m[1]] = ""
-		}
-	}
-	return out
-}
-
-func renderText(src string, params map[string]interface{}) (string, error) {
-	src = normaliseTemplate(src)
-	t, err := texttemplate.New("text").Parse(src)
-	if err != nil {
-		return "", err
-	}
-	var b bytes.Buffer
-	if err := t.Execute(&b, withDefaults(src, params)); err != nil {
-		return "", err
-	}
-	return b.String(), nil
-}
-
-// renderHTML escapes every value for the place it appears in, so a form
-// visitor can't inject markup into someone's email.
-func renderHTML(src string, params map[string]interface{}) (string, error) {
-	src = normaliseTemplate(src)
-	prefix := "LMX" + strings.ReplaceAll(uuid.NewString(), "-", "") + "X"
-	var comments []string
-	src = outlookComment.ReplaceAllStringFunc(src, func(m string) string {
-		comments = append(comments, m)
-		return fmt.Sprintf("%s%dX", prefix, len(comments)-1)
-	})
-	t, err := htmltemplate.New("html").Parse(src)
-	if err != nil {
-		return "", err
-	}
-	var b bytes.Buffer
-	if err := t.Execute(&b, withDefaults(src, params)); err != nil {
-		return "", err
-	}
-	out := b.String()
-	for i, c := range comments {
-		out = strings.Replace(out, fmt.Sprintf("%s%dX", prefix, i), c, 1)
-	}
-	return out, nil
-}
-
-type renderedEmail struct{ Subject, HTML, Text string }
-
-func renderEmail(t models.Template, subject string, params map[string]interface{}) (renderedEmail, error) {
-	var out renderedEmail
-	var err error
-	if subject == "" {
-		subject = t.Subject
-	}
-	if out.Subject, err = renderText(subject, params); err != nil {
-		return out, fmt.Errorf("subject: %w", err)
-	}
-	out.Subject = strings.TrimSpace(lineBreaks.Replace(out.Subject))
-	if out.HTML, err = renderHTML(t.HTMLContent, params); err != nil {
-		return out, fmt.Errorf("HTML content: %w", err)
-	}
-	if out.Text, err = renderText(t.TextContent, params); err != nil {
-		return out, fmt.Errorf("text content: %w", err)
-	}
-	if out.HTML == "" && out.Text == "" {
-		return out, fmt.Errorf("the template has no content")
-	}
-	return out, nil
-}
-
-// outgoing is everything needed to build one message.
-type outgoing struct {
+// Message is everything needed to build one email.
+type Message struct {
 	FromEmail, FromName string
 	ToEmail, ToName     string
 	ReplyTo             string
@@ -137,7 +35,8 @@ func formatAddress(name, email string) string {
 	return (&mail.Address{Name: cleanHeader(name), Address: cleanHeader(email)}).String()
 }
 
-func buildMessage(m outgoing) ([]byte, error) {
+// Build returns the email as it is sent over the wire.
+func Build(m Message) ([]byte, error) {
 	var b bytes.Buffer
 	header := func(k, v string) { fmt.Fprintf(&b, "%s: %s\r\n", k, cleanHeader(v)) }
 
@@ -208,7 +107,7 @@ func buildMessage(m outgoing) ([]byte, error) {
 }
 
 // bodyPart returns the text, the HTML, or both as alternatives.
-func bodyPart(m outgoing) (textproto.MIMEHeader, []byte, error) {
+func bodyPart(m Message) (textproto.MIMEHeader, []byte, error) {
 	h := textproto.MIMEHeader{}
 	if m.HTML == "" || m.Text == "" {
 		kind, content := "text/html", m.HTML
@@ -253,7 +152,7 @@ func quotedPrintable(s string) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func writeBase64(w interface{ Write([]byte) (int, error) }, content []byte) error {
+func writeBase64(w io.Writer, content []byte) error {
 	enc := base64.StdEncoding.EncodeToString(content)
 	for len(enc) > 0 {
 		n := min(76, len(enc))
@@ -263,4 +162,13 @@ func writeBase64(w interface{ Write([]byte) (int, error) }, content []byte) erro
 		enc = enc[n:]
 	}
 	return nil
+}
+
+// NewID returns a Message-ID in the sender's domain.
+func NewID(from string) string {
+	domain := "leapmailr.local"
+	if i := strings.LastIndex(from, "@"); i >= 0 && i < len(from)-1 {
+		domain = cleanHeader(from[i+1:])
+	}
+	return uuid.NewString() + "@" + domain
 }

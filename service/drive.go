@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -359,7 +359,7 @@ func (s *DriveService) runNext(ctx context.Context) bool {
 		SELECT id FROM drive_connections WHERE next_run_at <= now() ORDER BY next_run_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`,
 		time.Now().Add(backupRetry)).Scan(&c).Error
 	if err != nil {
-		log.Printf("customer backups: %v", err)
+		zap.S().Errorf("customer backups: %v", err)
 		return false
 	}
 	if c.UserID == uuid.Nil {
@@ -368,7 +368,7 @@ func (s *DriveService) runNext(ctx context.Context) bool {
 	run, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	if err := s.Backup(run, c.UserID); err != nil && !errors.Is(err, ErrDriveOff) {
-		log.Printf("backup for user %s: %v", c.UserID, err)
+		zap.S().Errorf("backup for user %s: %v", c.UserID, err)
 	}
 	return true
 }

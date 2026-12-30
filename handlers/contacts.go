@@ -23,7 +23,7 @@ func CreateContactHandler(c *gin.Context) {
 
 	contact, err := service.CreateContact(req, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -92,7 +92,7 @@ func ListContactsHandler(c *gin.Context) {
 
 	contacts, total, err := service.ListContacts(user.ID, search, source, tags, subscribed, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -120,7 +120,7 @@ func UpdateContactHandler(c *gin.Context) {
 	}
 
 	if err := service.UpdateContact(contactID, user.ID, req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -137,7 +137,7 @@ func DeleteContactHandler(c *gin.Context) {
 	}
 
 	if err := service.DeleteContact(contactID, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -156,7 +156,7 @@ func ImportContactsHandler(c *gin.Context) {
 
 	imported, updated, err := service.ImportContacts(req, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -174,7 +174,7 @@ func GetContactStatsHandler(c *gin.Context) {
 
 	stats, err := service.GetContactStats(user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -205,7 +205,7 @@ func ExportContactsHandler(c *gin.Context) {
 
 	csvData, err := service.ExportContacts(user.ID, search, source, tags, subscribed)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

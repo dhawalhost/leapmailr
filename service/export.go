@@ -2,7 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -292,7 +291,7 @@ func restoreUser(db *gorm.DB, userID uuid.UUID, e *Export) (*Restored, error) {
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, ErrInvalidRequest) {
+	if err != nil && !IsInvalid(err) {
 		return nil, fmt.Errorf("restore: %w", err)
 	}
 	return &r, err

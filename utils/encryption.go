@@ -130,26 +130,3 @@ func decryptWith(key []byte, ciphertext string) (string, error) {
 
 	return string(plaintext), nil
 }
-
-// GenerateEncryptionKey generates a new random 32-byte key for AES-256
-// Returns base64-encoded key suitable for environment variable
-func GenerateEncryptionKey() (string, error) {
-	key := make([]byte, 32) // 256 bits
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(key), nil
-}
-
-// GenerateRandomString generates a random base64 string
-func GenerateRandomString(length int) (string, error) {
-	bytes := make([]byte, length)
-	if _, err := io.ReadFull(rand.Reader, bytes); err != nil {
-		return "", err
-	}
-	encoded := base64.URLEncoding.EncodeToString(bytes)
-	if len(encoded) > length {
-		return encoded[:length], nil
-	}
-	return encoded, nil
-}

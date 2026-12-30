@@ -65,7 +65,7 @@ func GetProjectByID(projectID, userID uuid.UUID) (*models.Project, error) {
 	if err := db.Where("id = ? AND user_id = ?", projectID, userID).
 		First(&project).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("project not found")
+			return nil, missing("project")
 		}
 		return nil, fmt.Errorf("failed to fetch project: %w", err)
 	}
@@ -81,7 +81,7 @@ func GetDefaultProject(userID uuid.UUID) (*models.Project, error) {
 	if err := db.Where(queryUserIDIsDefault, userID, true).
 		First(&project).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("no default project found")
+			return nil, missing("default project")
 		}
 		return nil, fmt.Errorf("failed to fetch default project: %w", err)
 	}
@@ -164,7 +164,7 @@ func DeleteProject(projectID, userID uuid.UUID) error {
 		}
 
 		if count <= 1 {
-			return errors.New("cannot delete the only project")
+			return invalid("you can't delete your only project")
 		}
 
 		// If deleting default, set another project as default

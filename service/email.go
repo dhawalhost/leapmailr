@@ -6,28 +6,20 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/config"
 	"github.com/dhawalhost/leapmailr/database"
+	"github.com/dhawalhost/leapmailr/delivery"
+	"github.com/dhawalhost/leapmailr/message"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// ErrInvalidRequest marks errors the caller can fix.
-var ErrInvalidRequest = errors.New("invalid request")
-
-// ErrNotFound is returned when something doesn't exist or belongs to someone else.
-var ErrNotFound = errors.New("not found")
-
-func invalid(format string, args ...interface{}) error {
-	return fmt.Errorf("%w: "+format, append([]interface{}{ErrInvalidRequest}, args...)...)
-}
 
 const ownedByUser = "(user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))"
 
@@ -108,7 +100,9 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 	}
 	params["unsubscribe_url"] = unsubscribeURL
 
-	r, err := renderEmail(d.template, d.subject, params)
+	c := content(d.template)
+	c.Subject = firstNonEmpty(d.subject, c.Subject)
+	r, err := message.Render(c, params)
 	if err != nil {
 		return nil, invalid("template error in %v", err)
 	}
@@ -127,7 +121,7 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 		FromEmail: fromEmail,
 		FromName:  firstNonEmpty(d.fromName, d.template.FromName, d.service.FromName),
 		ToEmail:   d.toEmail, ToName: d.toName, Subject: r.Subject,
-		Status: status, MessageID: uuid.NewString() + "@" + domainOf(fromEmail),
+		Status: status, MessageID: message.NewID(fromEmail),
 		Metadata: firstNonEmpty(d.metadata, "{}"), BatchID: d.batchID, IdempotencyKey: d.idempotencyKey,
 	}
 	if status == models.StatusScheduled {
@@ -146,10 +140,10 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 			}
 			html = tracked
 		}
-		payload, err := encodePayload(jobPayload{HTML: html, Text: r.Text,
+		payload, err := delivery.Payload{HTML: html, Text: r.Text,
 			ReplyTo:        firstNonEmpty(d.replyTo, d.template.ReplyToEmail),
 			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments,
-			FixedFrom: d.fromEmail != "" || d.template.FromEmail != ""})
+			FixedFrom: d.fromEmail != "" || d.template.FromEmail != ""}.Seal()
 		if err != nil {
 			return err
 		}
@@ -225,7 +219,7 @@ func (s *EmailService) queueTemplateAutoReply(t models.Template, svc models.Emai
 	}
 	reply, err := s.template(*id, userID) // must belong to the same account
 	if err != nil {
-		log.Printf("auto-reply template %s is not available: %v", *id, err)
+		zap.S().Errorf("auto-reply template %s is not available: %v", *id, err)
 		return
 	}
 	params := map[string]interface{}{"name": req.ToName, "email": req.ToEmail, "year": time.Now().Year(),
@@ -235,7 +229,7 @@ func (s *EmailService) queueTemplateAutoReply(t models.Template, svc models.Emai
 	}
 	if _, err := s.enqueue(draft{userID: userID, template: reply, templateID: &reply.ID, service: svc, params: params,
 		toEmail: req.ToEmail, toName: req.ToName, metadata: `{"auto_reply": true}`}); err != nil {
-		log.Printf("could not queue auto-reply: %v", err)
+		zap.S().Errorf("could not queue auto-reply: %v", err)
 	}
 }
 
@@ -250,7 +244,7 @@ func (s *EmailService) QueueConfiguredAutoReply(userID uuid.UUID, serviceID *uui
 		return
 	}
 	if err := SendAutoReply(cfg, to, vars); err != nil {
-		log.Printf("could not queue auto-reply %s: %v", cfg.ID, err)
+		zap.S().Errorf("could not queue auto-reply %s: %v", cfg.ID, err)
 	}
 }
 
@@ -298,14 +292,14 @@ func (s *EmailService) SendBulkEmail(req models.BulkEmailRequest, userID uuid.UU
 			params: mergeTemplateParams(req.DefaultParams, to.TemplateParams), toEmail: to.Email, toName: to.Name,
 			fromEmail: req.FromEmail, fromName: req.FromName, tracking: req.EnableTracking,
 			unsubscribe: req.IncludeUnsubscribe == nil || *req.IncludeUnsubscribe,
-			runAt:       req.ScheduleAt, batchID: &res.BatchID, priority: priorityBulk})
+			runAt:       req.ScheduleAt, batchID: &res.BatchID, priority: delivery.PriorityBulk})
 		if err != nil {
-			if errors.Is(err, ErrInvalidRequest) {
+			if IsInvalid(err) {
 				res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, err.Error()})
 				continue
 			}
 			res.Skipped = append(res.Skipped, SkippedRecipient{to.Email, "internal error"})
-			log.Printf("bulk recipient skipped: %v", err)
+			zap.S().Warnf("bulk recipient skipped: %v", err)
 			continue
 		}
 		res.Emails = append(res.Emails, *email)
@@ -415,11 +409,4 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func domainOf(email string) string {
-	if i := strings.LastIndex(email, "@"); i >= 0 && i < len(email)-1 {
-		return cleanHeader(email[i+1:])
-	}
-	return "leapmailr.local"
 }
