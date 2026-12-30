@@ -2,11 +2,9 @@ package logging
 
 import (
 	"context"
-	"strings"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 )
 
 // Context keys for logging
@@ -78,83 +76,4 @@ func LoggerFromContext(ctx context.Context) *zap.Logger {
 	}
 
 	return logger
-}
-
-// LogWithFields logs a message with structured fields
-func LogWithFields(logger *zap.Logger, level zapcore.Level, msg string, fields map[string]interface{}) {
-	zapFields := make([]zap.Field, 0, len(fields))
-	for key, value := range fields {
-		zapFields = append(zapFields, zap.Any(key, value))
-	}
-
-	switch level {
-	case zapcore.DebugLevel:
-		logger.Debug(msg, zapFields...)
-	case zapcore.InfoLevel:
-		logger.Info(msg, zapFields...)
-	case zapcore.WarnLevel:
-		logger.Warn(msg, zapFields...)
-	case zapcore.ErrorLevel:
-		logger.Error(msg, zapFields...)
-	}
-}
-
-// RedactSensitiveData masks sensitive information in logs (GAP-SEC-009)
-func RedactSensitiveData(data string) string {
-	if len(data) <= 4 {
-		return "****"
-	}
-	return data[:2] + "****" + data[len(data)-2:]
-}
-
-// RedactEmail masks email addresses for logging
-func RedactEmail(email string) string {
-	if email == "" {
-		return ""
-	}
-	parts := strings.Split(email, "@")
-	if len(parts) != 2 {
-		return "****"
-	}
-	username := parts[0]
-	domain := parts[1]
-
-	if len(username) <= 2 {
-		return "**@" + domain
-	}
-	return username[:1] + "****" + username[len(username)-1:] + "@" + domain
-}
-
-// SecurityLog logs security-related events with enhanced context
-func SecurityLog(ctx context.Context, event string, fields map[string]interface{}) {
-	logger := LoggerFromContext(ctx).Named("security")
-
-	// Add security event type
-	fields["event_type"] = "security"
-	fields["event"] = event
-
-	LogWithFields(logger, zapcore.WarnLevel, event, fields)
-}
-
-// AuditLog logs audit trail events
-func AuditLog(ctx context.Context, action string, resource string, fields map[string]interface{}) {
-	logger := LoggerFromContext(ctx).Named("audit")
-
-	fields["action"] = action
-	fields["resource"] = resource
-	fields["event_type"] = "audit"
-
-	LogWithFields(logger, zapcore.InfoLevel, action, fields)
-}
-
-// ErrorLog logs errors with structured context
-func ErrorLog(ctx context.Context, err error, msg string, fields map[string]interface{}) {
-	logger := LoggerFromContext(ctx)
-
-	if fields == nil {
-		fields = make(map[string]interface{})
-	}
-	fields["error"] = err.Error()
-
-	LogWithFields(logger, zapcore.ErrorLevel, msg, fields)
 }

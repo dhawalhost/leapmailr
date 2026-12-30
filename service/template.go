@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
+	"github.com/dhawalhost/leapmailr/message"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -179,7 +180,7 @@ func (s *TemplateService) DeleteTemplate(templateID, userID uuid.UUID) error {
 	}
 
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("template not found")
+		return missing("template")
 	}
 
 	return nil
@@ -237,7 +238,7 @@ func (s *TemplateService) TestTemplate(templateID, userID uuid.UUID, testData ma
 		return nil, err
 	}
 
-	r, err := renderEmail(*template, "", testData)
+	r, err := message.Render(content(*template), testData)
 	if err != nil {
 		return &models.TemplateTestResult{Success: false, Error: err.Error()}, nil
 	}
@@ -317,4 +318,8 @@ func (s *TemplateService) GetDefaultTemplates(category string) ([]models.Templat
 	}
 
 	return templates, nil
+}
+
+func content(t models.Template) message.Content {
+	return message.Content{Subject: t.Subject, HTML: t.HTMLContent, Text: t.TextContent}
 }

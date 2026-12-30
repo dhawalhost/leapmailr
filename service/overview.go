@@ -127,7 +127,7 @@ func (o *Overview) countProviders(db *gorm.DB, userID uuid.UUID, since time.Time
 		ProviderDay
 	}
 	if err := db.Raw(`SELECT a.service_id, to_char(a.created_at, 'YYYY-MM-DD') AS day,
-			COUNT(*) FILTER (WHERE a.outcome = 'sent') AS sent, COUNT(*) FILTER (WHERE a.outcome = 'provider_error') AS problems
+			COUNT(*) FILTER (WHERE a.outcome = 'sent') AS sent, COUNT(*) FILTER (WHERE a.outcome IN ('provider_error', 'skipped')) AS problems
 		FROM email_attempts a JOIN email_logs e ON e.id = a.email_log_id
 		WHERE e.user_id = ? AND a.created_at >= ? AND a.service_id IS NOT NULL
 		GROUP BY a.service_id, day ORDER BY day`, userID, since).Scan(&rows).Error; err != nil {
@@ -145,7 +145,7 @@ func (o *Overview) countProviders(db *gorm.DB, userID uuid.UUID, since time.Time
 		}
 	}
 	return db.Raw(`SELECT COUNT(DISTINCT s.email_log_id) FROM email_attempts s
-		JOIN email_attempts f ON f.email_log_id = s.email_log_id AND f.outcome = 'provider_error' AND f.service_id <> s.service_id AND f.created_at <= s.created_at
+		JOIN email_attempts f ON f.email_log_id = s.email_log_id AND f.outcome IN ('provider_error', 'skipped') AND f.service_id <> s.service_id AND f.created_at <= s.created_at
 		JOIN email_logs e ON e.id = s.email_log_id
 		WHERE e.user_id = ? AND s.outcome = 'sent' AND s.created_at >= ?`, userID, since).Scan(&o.Rerouted).Error
 }

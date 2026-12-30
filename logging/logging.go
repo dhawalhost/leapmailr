@@ -3,14 +3,10 @@ package logging
 import (
 	"os"
 
+	gokitlog "github.com/dhawalhost/gokit/logger"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
-)
-
-const (
-	Outlogger = "outlogger"
-	ApiLogger = "apilogger"
 )
 
 // LogConfig holds logging configuration (GAP-SEC-009)
@@ -109,32 +105,14 @@ func InitLogger() *zap.Logger {
 	}
 
 	// Combine cores
-	core := zapcore.NewTee(cores...)
+	core := gokitlog.WrapWithMasking(zapcore.NewTee(cores...)) // hides passwords, tokens and keys
 
 	// Create logger with caller info and stacktrace on error
 	logger := zap.New(core,
 		zap.AddCaller(),
-		zap.AddCallerSkip(1),
 		zap.AddStacktrace(zapcore.ErrorLevel),
 	)
 
 	zap.ReplaceGlobals(logger)
 	return logger
-}
-
-// Logger is a named logger
-type Logger struct {
-	*zap.Logger
-}
-
-func GetNamedLogger(name string) *zap.Logger {
-	return zap.L().Named(name)
-}
-
-func GetApiLogger() *zap.Logger {
-	return zap.L().Named(ApiLogger)
-}
-
-func GetOutLogger() *zap.Logger {
-	return zap.L().Named(Outlogger)
 }

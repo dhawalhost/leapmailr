@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/dhawalhost/leapmailr/service"
 	"github.com/dhawalhost/leapmailr/utils"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // Common error messages
@@ -42,7 +42,7 @@ func RegisterHandler(c *gin.Context) {
 	}
 	go func() {
 		if err := authService.SendVerification(response.User); err != nil && !errors.Is(err, service.ErrSystemMail) {
-			log.Printf("verification email failed: %v", err)
+			zap.S().Errorf("verification email failed: %v", err)
 		}
 	}()
 	startSession(c, http.StatusCreated, response)

@@ -35,6 +35,10 @@ type EmailJob struct {
 	CreatedAt    time.Time
 }
 
+// OutcomeSkipped marks a provider that was passed over because it kept failing.
+// The other outcomes are defined by the provider package.
+const OutcomeSkipped = "skipped"
+
 // EmailAttempt records one try at delivering an email through one provider.
 type EmailAttempt struct {
 	ID          uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
@@ -43,7 +47,7 @@ type EmailAttempt struct {
 	ServiceName string     `json:"service_name"`
 	Provider    string     `json:"provider"`
 	Attempt     int        `json:"attempt"`
-	Outcome     string     `json:"outcome"` // sent, provider_error, rejected, unconfirmed
+	Outcome     string     `json:"outcome"` // sent, provider_error, rejected, unconfirmed, skipped
 	Error       string     `json:"error,omitempty"`
 	DurationMs  int64      `json:"duration_ms"`
 	CreatedAt   time.Time  `json:"created_at"`

@@ -12,9 +12,8 @@ import (
 var (
 	healthMonitor *monitoring.HealthMonitor
 	startTime     time.Time
-	// Application version - should be overridden at build time using -ldflags
-	// Example: go build -ldflags "-X 'github.com/dhawalhost/leapmailr/handlers.appVersion=1.2.3'"
-	appVersion = "0.5.0"
+	// Version is the release, and is kept in step with charts/Chart.yaml.
+	Version = "0.5.1"
 )
 
 func init() {
@@ -45,7 +44,7 @@ func HandleHealthCheck(c *gin.Context) {
 	response := monitoring.HealthResponse{
 		Status:     overallStatus,
 		Timestamp:  time.Now(),
-		Version:    appVersion,
+		Version:    Version,
 		Uptime:     uptime,
 		Components: components,
 	}

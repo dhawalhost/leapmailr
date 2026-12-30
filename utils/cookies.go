@@ -57,11 +57,6 @@ func DeleteCookie(c *gin.Context, name string, path string, domain string) {
 	)
 }
 
-// GetCookie retrieves a cookie value
-func GetCookie(c *gin.Context, name string) (string, error) {
-	return c.Cookie(name)
-}
-
 // SetAuthCookies sets access token, refresh token, and CSRF token cookies
 func SetAuthCookies(c *gin.Context, accessToken, refreshToken, csrfToken string, envMode string) {
 	// Determine if we're in production (use Secure flag)

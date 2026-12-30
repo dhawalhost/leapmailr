@@ -52,7 +52,7 @@ func ListAutoRepliesHandler(c *gin.Context) {
 
 	configs, err := service.ListAutoReplies(user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -125,7 +125,7 @@ func GetAutoReplyLogsHandler(c *gin.Context) {
 	}
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

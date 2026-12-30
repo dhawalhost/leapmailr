@@ -322,32 +322,6 @@ func ValidateRedirectURL(urlStr string) error {
 	return nil
 }
 
-// IsAllowedDomain checks if a domain is in the allowed list
-// This should be configured based on your application's needs
-func IsAllowedDomain(urlStr string, allowedDomains []string) (bool, error) {
-	parsedURL, err := url.Parse(urlStr)
-	if err != nil {
-		return false, err
-	}
-
-	host := strings.ToLower(parsedURL.Hostname())
-
-	// If no allowed domains specified, use validation only
-	if len(allowedDomains) == 0 {
-		return true, nil
-	}
-
-	// Check if domain matches any allowed domain
-	for _, allowed := range allowedDomains {
-		allowed = strings.ToLower(strings.TrimSpace(allowed))
-		if host == allowed || strings.HasSuffix(host, "."+allowed) {
-			return true, nil
-		}
-	}
-
-	return false, nil
-}
-
 // SanitizeHostHeader validates and sanitizes the Host header
 // Prevents host header injection attacks
 func SanitizeHostHeader(host string) (string, error) {

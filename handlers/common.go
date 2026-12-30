@@ -1,14 +1,15 @@
 package handlers
 
 import (
-	"errors"
-	"log"
 	"net/http"
+	"unicode"
+	"unicode/utf8"
 
+	apperrors "github.com/dhawalhost/gokit/errors"
 	"github.com/dhawalhost/leapmailr/models"
-	"github.com/dhawalhost/leapmailr/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // currentUser returns the user set by AuthMiddleware. Only call it on routes
@@ -26,16 +27,19 @@ func pathID(c *gin.Context, name string) (uuid.UUID, bool) {
 	return id, true
 }
 
-// respondError maps service errors to status codes and keeps internal details
-// out of the response.
+// respondError answers with the status and message of an application error.
+// Anything else is logged, and the caller only learns that it went wrong.
 func respondError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, service.ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
-	case errors.Is(err, service.ErrInvalidRequest):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	default:
-		log.Printf("%s %s: %v", c.Request.Method, c.FullPath(), err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Something went wrong. Please try again."})
+	if e, ok := apperrors.IsAppError(err); ok && e.HTTPStatus < http.StatusInternalServerError {
+		c.JSON(e.HTTPStatus, gin.H{"error": sentence(e.Message), "code": e.Code})
+		return
 	}
+	zap.L().Error("request failed", zap.String("method", c.Request.Method), zap.String("route", c.FullPath()),
+		zap.String("correlation_id", c.GetString("correlation_id")), zap.Error(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "Something went wrong. Please try again."})
+}
+
+func sentence(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }

@@ -23,7 +23,7 @@ func CreateCaptchaConfigHandler(c *gin.Context) {
 	captchaService := service.NewCaptchaService()
 	response, err := captchaService.CreateCaptchaConfig(req, userData.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -38,7 +38,7 @@ func ListCaptchaConfigsHandler(c *gin.Context) {
 	captchaService := service.NewCaptchaService()
 	configs, err := captchaService.ListCaptchaConfigs(userData.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -86,7 +86,7 @@ func UpdateCaptchaConfigHandler(c *gin.Context) {
 	captchaService := service.NewCaptchaService()
 	response, err := captchaService.UpdateCaptchaConfig(configID, userData.ID, req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -106,7 +106,7 @@ func DeleteCaptchaConfigHandler(c *gin.Context) {
 
 	captchaService := service.NewCaptchaService()
 	if err := captchaService.DeleteCaptchaConfig(configID, userData.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

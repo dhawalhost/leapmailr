@@ -46,7 +46,7 @@ func (s *SuppressionService) AddSuppression(req models.CreateSuppressionRequest,
 	// Check if already suppressed
 	var existing models.Suppression
 	if err := s.db.Where("email = ? AND user_id = ?", email, userID).First(&existing).Error; err == nil {
-		return nil, fmt.Errorf("email already in suppression list")
+		return nil, invalid("this address is already blocked")
 	}
 
 	// Marshal metadata
@@ -179,7 +179,7 @@ func (s *SuppressionService) DeleteSuppression(suppressionID, userID uuid.UUID) 
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("suppression not found")
+		return missing("suppression")
 	}
 	return nil
 }

@@ -46,8 +46,8 @@ func (s *FormService) sendCopy(f models.Form, sub *models.FormSubmission, params
 		return nil, err
 	}
 	problem := "Something went wrong on our side. Please send it again."
-	if errors.Is(err, ErrInvalidRequest) {
-		problem = strings.TrimPrefix(err.Error(), ErrInvalidRequest.Error()+": ")
+	if IsInvalid(err) {
+		problem = err.Error()
 	}
 	s.db.Model(sub).Updates(map[string]interface{}{"email_log_id": nil, "problem": problem})
 	NewAlertService().Raise(formAlert(f.UserID, f.ID, f.Name, problem))

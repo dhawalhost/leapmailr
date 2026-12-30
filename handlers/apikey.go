@@ -22,7 +22,7 @@ func GenerateAPIKeyPairHandler(c *gin.Context) {
 
 	keyPair, err := service.GenerateAPIKeyPair(req, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -38,7 +38,7 @@ func ListAPIKeyPairsHandler(c *gin.Context) {
 
 	keyPairs, err := service.ListAPIKeyPairs(user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -82,7 +82,7 @@ func UpdateAPIKeyPairHandler(c *gin.Context) {
 	}
 
 	if err := service.UpdateAPIKeyPair(keyID, user.ID, req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -99,7 +99,7 @@ func RevokeAPIKeyPairHandler(c *gin.Context) {
 	}
 
 	if err := service.RevokeAPIKeyPair(keyID, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -116,7 +116,7 @@ func DeleteAPIKeyPairHandler(c *gin.Context) {
 	}
 
 	if err := service.DeleteAPIKeyPair(keyID, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -134,7 +134,7 @@ func RotateAPIKeyPairHandler(c *gin.Context) {
 
 	keyPair, err := service.RotateAPIKeyPair(keyID, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
@@ -165,7 +165,7 @@ func GetAPIKeyUsageHandler(c *gin.Context) {
 
 	logs, err := service.GetAPIKeyUsageStats(keyID, user.ID, limit)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 

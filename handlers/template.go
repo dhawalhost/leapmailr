@@ -33,10 +33,7 @@ func CreateTemplateHandler(c *gin.Context) {
 
 	template, err := templateService.CreateTemplate(req, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to create template",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -109,10 +106,7 @@ func UpdateTemplateHandler(c *gin.Context) {
 
 	template, err := templateService.UpdateTemplate(templateID, req, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to update template",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -142,10 +136,7 @@ func DeleteTemplateHandler(c *gin.Context) {
 	}
 
 	if err := templateService.DeleteTemplate(templateID, user.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to delete template",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -212,10 +203,7 @@ func ListTemplatesHandler(c *gin.Context) {
 
 	templates, err := templateService.ListTemplates(user.ID, filters)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to retrieve templates",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -256,10 +244,7 @@ func TestTemplateHandler(c *gin.Context) {
 
 	result, err := templateService.TestTemplate(templateID, user.ID, testData)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to test template",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -301,10 +286,7 @@ func CloneTemplateHandler(c *gin.Context) {
 
 	template, err := templateService.CloneTemplate(templateID, user.ID, req.Name)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to clone template",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -335,10 +317,7 @@ func GetTemplateVersionsHandler(c *gin.Context) {
 
 	versions, err := templateService.GetTemplateVersions(templateID, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to retrieve template versions",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -356,10 +335,7 @@ func GetDefaultTemplatesHandler(c *gin.Context) {
 
 	templates, err := templateService.GetDefaultTemplates(category)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to retrieve default templates",
-			"details": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 

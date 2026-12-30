@@ -93,19 +93,6 @@ func (s *AuditService) LogLogin(userID *uuid.UUID, email string, success bool, i
 	})
 }
 
-// LogLogout logs logout events
-func (s *AuditService) LogLogout(userID uuid.UUID, ipAddress string, userAgent string) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     "logout",
-		Resource:   "user",
-		ResourceID: &userID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-	})
-}
-
 // LogPasswordChange logs password change events
 func (s *AuditService) LogPasswordChange(userID uuid.UUID, ipAddress string, userAgent string) error {
 	return s.LogEvent(&AuditEventParams{
@@ -113,69 +100,6 @@ func (s *AuditService) LogPasswordChange(userID uuid.UUID, ipAddress string, use
 		Action:     "password_change",
 		Resource:   "user",
 		ResourceID: &userID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-	})
-}
-
-// LogDataAccess logs access to sensitive data
-func (s *AuditService) LogDataAccess(userID uuid.UUID, resource string, resourceID uuid.UUID, ipAddress string, userAgent string) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     "data_access",
-		Resource:   resource,
-		ResourceID: &resourceID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-	})
-}
-
-// LogDataModification logs modifications to data
-func (s *AuditService) LogDataModification(
-	userID uuid.UUID,
-	action string, // create, update, delete
-	resource string,
-	resourceID uuid.UUID,
-	changes map[string]interface{},
-	ipAddress string,
-	userAgent string,
-) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     action,
-		Resource:   resource,
-		ResourceID: &resourceID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-		Details: &AuditEventDetails{
-			Changes: changes,
-		},
-	})
-}
-
-// LogAPIKeyCreated logs API key creation
-func (s *AuditService) LogAPIKeyCreated(userID uuid.UUID, keyID uuid.UUID, ipAddress string, userAgent string) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     "api_key_created",
-		Resource:   "api_key",
-		ResourceID: &keyID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-	})
-}
-
-// LogAPIKeyDeleted logs API key deletion
-func (s *AuditService) LogAPIKeyDeleted(userID uuid.UUID, keyID uuid.UUID, ipAddress string, userAgent string) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     "api_key_deleted",
-		Resource:   "api_key",
-		ResourceID: &keyID,
 		Status:     "success",
 		IPAddress:  ipAddress,
 		UserAgent:  userAgent,
@@ -197,76 +121,4 @@ func (s *AuditService) LogAccountLocked(userID uuid.UUID, email string, reason s
 			Reason: reason,
 		},
 	})
-}
-
-// LogAccountUnlocked logs account unlock events
-func (s *AuditService) LogAccountUnlocked(userID uuid.UUID, email string, ipAddress string, userAgent string) error {
-	return s.LogEvent(&AuditEventParams{
-		UserID:     &userID,
-		Action:     "account_unlocked",
-		Resource:   "user",
-		ResourceID: &userID,
-		Status:     "success",
-		IPAddress:  ipAddress,
-		UserAgent:  userAgent,
-		Details: &AuditEventDetails{
-			Email: email,
-		},
-	})
-}
-
-// GetAuditLogs retrieves audit logs with filtering
-func (s *AuditService) GetAuditLogs(
-	userID *uuid.UUID,
-	action string,
-	resource string,
-	startDate time.Time,
-	endDate time.Time,
-	limit int,
-	offset int,
-) ([]models.AuditLog, error) {
-	query := s.db.Model(&models.AuditLog{})
-
-	if userID != nil {
-		query = query.Where("user_id = ?", userID)
-	}
-
-	if action != "" {
-		query = query.Where("action = ?", action)
-	}
-
-	if resource != "" {
-		query = query.Where("resource = ?", resource)
-	}
-
-	if !startDate.IsZero() {
-		query = query.Where("timestamp >= ?", startDate)
-	}
-
-	if !endDate.IsZero() {
-		query = query.Where("timestamp <= ?", endDate)
-	}
-
-	if limit <= 0 {
-		limit = 100
-	}
-
-	var logs []models.AuditLog
-	err := query.
-		Order("timestamp DESC").
-		Limit(limit).
-		Offset(offset).
-		Find(&logs).Error
-
-	return logs, err
-}
-
-// CleanupOldLogs removes audit logs older than retention period (1 year for SOC 2)
-func (s *AuditService) CleanupOldLogs(retentionDays int) error {
-	if retentionDays <= 0 {
-		retentionDays = 365 // Default 1 year retention
-	}
-
-	cutoffDate := time.Now().AddDate(0, 0, -retentionDays)
-	return s.db.Where("created_at < ?", cutoffDate).Delete(&models.AuditLog{}).Error
 }

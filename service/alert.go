@@ -2,15 +2,15 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log"
-	"net/textproto"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
+	"github.com/dhawalhost/leapmailr/delivery"
 	"github.com/dhawalhost/leapmailr/models"
+	"github.com/dhawalhost/leapmailr/provider"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -19,7 +19,8 @@ const (
 	alertEmailGap       = 6 * time.Hour // for a provider that keeps failing and recovering
 )
 
-// AlertService tells customers when a provider or form stops delivering.
+// AlertService tells customers when a provider or form stops delivering. It
+// observes the delivery queue.
 type AlertService struct{ db *gorm.DB }
 
 // NewAlertService creates an alert service
@@ -42,7 +43,7 @@ func (s *AlertService) Raise(a models.Alert) {
 		ON CONFLICT (target_id) WHERE resolved_at IS NULL DO UPDATE SET title = excluded.title, message = excluded.message, last_seen_at = excluded.last_seen_at
 		RETURNING *, xmax = 0 AS is_new`, a.UserID, a.Kind, a.TargetID, a.Title, truncate(a.Message, 1000), now, now).Scan(&saved).Error
 	if err != nil {
-		log.Printf("alert for %s %s was not saved: %v", a.Kind, a.TargetID, err)
+		zap.L().Error("alert was not saved", zap.Stringer("target", a.TargetID), zap.Error(err))
 		return
 	}
 	if saved.IsNew {
@@ -55,7 +56,7 @@ func (s *AlertService) Resolve(target uuid.UUID) {
 	var a models.Alert
 	err := s.db.Raw("UPDATE alerts SET resolved_at = ? WHERE target_id = ? AND resolved_at IS NULL RETURNING *", time.Now(), target).Scan(&a).Error
 	if err != nil {
-		log.Printf("alert for %s was not closed: %v", target, err)
+		zap.L().Error("alert was not closed", zap.Stringer("target", target), zap.Error(err))
 		return
 	}
 	if a.EmailedAt != nil && a.Kind == models.AlertProvider {
@@ -91,25 +92,25 @@ func (s *AlertService) email(a models.Alert, n notice) bool {
 		return false
 	}
 	n.footer = "You can turn these emails off in LeapMailr, under Settings."
-	if cfg, from, err := systemMail(); err == nil && user.EmailVerified {
-		if err = sendNotice(cfg, from, user, n); err == nil {
+	if mailbox, from, err := systemMail(); err == nil && user.EmailVerified {
+		if err = sendNotice(mailbox, from, user, n); err == nil {
 			return true
 		}
-		log.Printf("alert %s was not sent from the server's mailbox: %v", a.ID, err)
+		zap.L().Warn("alert was not sent from the server's mailbox", zap.Stringer("alert", a.ID), zap.Error(err))
 	}
 	var others []models.EmailService
 	err := s.db.Where(`user_id = ? AND status = 'active'
 		AND id NOT IN (SELECT target_id FROM alerts WHERE user_id = ? AND resolved_at IS NULL)`, a.UserID, a.UserID).
-		Order("is_default DESC, created_at").Limit(maxFailover).Find(&others).Error
+		Order("is_default DESC, created_at").Limit(3).Find(&others).Error
 	if err != nil {
 		return false
 	}
 	for _, svc := range others {
-		cfg, err := parseSMTPConfig(svc.Provider, svc.Configuration)
+		sender, err := provider.Open(svc.Provider, svc.Configuration)
 		if err == nil {
-			err = sendNotice(cfg, svc.FromEmail, user, n)
+			err = sendNotice(sender, svc.FromEmail, user, n)
 		}
-		if outcomeOf(err) == outcomeSent || outcomeOf(err) == outcomeUnconfirmed {
+		if o := provider.OutcomeOf(err); o == provider.Sent || o == provider.Unconfirmed {
 			return true
 		}
 	}
@@ -135,49 +136,41 @@ func (s *AlertService) Dismiss(id, userID uuid.UUID) error {
 	return res.Error
 }
 
-// refusedLogin reports whether the provider turned the login down for good.
-func refusedLogin(err error) bool {
-	var de *deliveryError
-	var code *textproto.Error
-	return errors.As(err, &de) && de.stage == "authentication" && errors.As(err, &code) && code.Code >= 500
-}
-
-// watchProvider opens or closes the provider's alert after each attempt. A
-// refused login won't fix itself. Anything else has to happen a few times in
-// a row first.
-func (q *Queue) watchProvider(userID uuid.UUID, svc models.EmailService, err error, hasBackup bool) {
-	alerts := NewAlertService()
+// Attempted opens or closes the provider's alert after each attempt. A refused
+// login won't fix itself. Anything else has to happen a few times in a row first.
+func (s *AlertService) Attempted(a delivery.Attempt) {
+	svc, err := a.Provider, a.Err
 	if err == nil {
-		alerts.Resolve(svc.ID)
+		s.Resolve(svc.ID)
 		return
 	}
-	if outcomeOf(err) != outcomeProvider {
+	if provider.OutcomeOf(err) != provider.Unavailable {
 		return
 	}
-	if !refusedLogin(err) {
+	if !provider.RefusedLogin(err) {
 		var last []string
-		if q.db.Model(&models.EmailAttempt{}).Where("service_id = ?", svc.ID).Order("created_at DESC").Limit(failuresBeforeAlert).Pluck("outcome", &last).Error != nil || len(last) < failuresBeforeAlert {
+		if s.db.Model(&models.EmailAttempt{}).Where("service_id = ? AND outcome <> ?", svc.ID, models.OutcomeSkipped).Order("created_at DESC").Limit(failuresBeforeAlert).Pluck("outcome", &last).Error != nil || len(last) < failuresBeforeAlert {
 			return
 		}
 		for _, o := range last {
-			if o != outcomeProvider {
+			if o != string(provider.Unavailable) {
 				return
 			}
 		}
 	}
 	effect := "It has no backup, so emails are waiting and will fail if this isn't fixed."
-	if hasBackup {
+	if a.HasBackup {
 		effect = "Your backup is tried instead."
 	}
-	if refusedLogin(err) {
+	if provider.RefusedLogin(err) {
 		effect = "It refused its username or password. " + effect
 	}
-	alerts.Raise(models.Alert{UserID: userID, Kind: models.AlertProvider, TargetID: svc.ID,
+	s.Raise(models.Alert{UserID: a.UserID, Kind: models.AlertProvider, TargetID: svc.ID,
 		Title: svc.Name + " is not delivering", Message: effect + " Reason: " + err.Error()})
 }
 
-// watchForm does the same for the owner's copy of a form submission.
-func (q *Queue) watchForm(email models.EmailLog, status, message string) {
+// Finished does the same for the owner's copy of a form submission.
+func (s *AlertService) Finished(email models.EmailLog, r delivery.Result) {
 	var meta struct {
 		FormID uuid.UUID `json:"form_id"`
 	}
@@ -185,13 +178,13 @@ func (q *Queue) watchForm(email models.EmailLog, status, message string) {
 		return
 	}
 	var f models.Form
-	if q.db.Take(&f, "id = ? AND user_id = ?", meta.FormID, *email.UserID).Error != nil {
+	if s.db.Take(&f, "id = ? AND user_id = ?", meta.FormID, *email.UserID).Error != nil {
 		return
 	}
-	switch status {
+	switch r.Status {
 	case models.StatusSent:
-		NewAlertService().Resolve(f.ID)
+		s.Resolve(f.ID)
 	case models.StatusFailed:
-		NewAlertService().Raise(formAlert(f.UserID, f.ID, f.Name, message))
+		s.Raise(formAlert(f.UserID, f.ID, f.Name, r.Reason))
 	}
 }
