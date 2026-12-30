@@ -98,6 +98,8 @@ func googleProblem(err error) string {
 		return "unverified"
 	case errors.Is(err, service.ErrGoogleTaken):
 		return "taken"
+	case errors.Is(err, service.ErrGoogleOther):
+		return "other"
 	case service.IsInvalid(err):
 		return "refused"
 	}
@@ -112,7 +114,7 @@ func GoogleCallbackHandler(c *gin.Context) {
 	trip, err := service.ReadTrip(cookie, c.Query("state"))
 	page := "/login/google"
 	if trip != nil {
-		page = map[string]string{service.GoogleSignIn: page, service.GoogleLink: "/dashboard/settings/security", service.GoogleDrive: "/dashboard/settings/backups"}[trip.Purpose]
+		page = map[string]string{service.GoogleSignIn: page, service.GoogleLink: "/dashboard/settings/security", service.GoogleConfirm: "/dashboard/settings/security", service.GoogleDrive: "/dashboard/settings/backups"}[trip.Purpose]
 	}
 	if err != nil {
 		dashboard(c, page+"?error=expired")
@@ -124,6 +126,12 @@ func GoogleCallbackHandler(c *gin.Context) {
 	}
 
 	switch trip.Purpose {
+	case service.GoogleConfirm:
+		var ticket string
+		if ticket, err = service.NewAuthService().ConfirmWithGoogle(c.Request.Context(), trip, c.Query("code")); err == nil {
+			dashboard(c, page+"#delete="+ticket)
+			return
+		}
 	case service.GoogleLink:
 		err = service.NewAuthService().LinkGoogle(c.Request.Context(), trip, c.Query("code"))
 	case service.GoogleDrive:
