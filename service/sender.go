@@ -35,22 +35,22 @@ func withRecord(d models.SenderDomain) models.SenderDomain {
 }
 
 // List returns the customer's domains. The ones their providers send from are
-// added first, so nobody has to type them again.
+// added first if they need a record, so nobody has to type them again.
 func (s *SenderService) List(userID uuid.UUID) ([]models.SenderDomain, error) {
-	var used []string
-	if err := s.db.Model(&models.EmailService{}).Where(queryUserID, userID).Distinct().Pluck("from_email", &used).Error; err != nil {
+	var providers []models.EmailService
+	if err := s.db.Where(queryUserID, userID).Find(&providers).Error; err != nil {
 		return nil, err
 	}
-	for _, address := range used {
-		_, domain, ok := sender.Split(address)
+	for _, p := range providers {
+		_, domain, ok := sender.Split(p.FromEmail)
 		if !ok || sender.Mailbox(domain) != nil {
 			continue
 		}
-		verified, err := s.verified(domain, userID)
+		why, err := s.Refused(p.FromEmail, p, userID)
 		if err != nil {
 			return nil, err
 		}
-		if !verified {
+		if why != "" {
 			if _, err := s.Add(domain, userID); err != nil && !IsInvalid(err) {
 				return nil, err
 			}
@@ -202,11 +202,15 @@ func (s *SenderService) Refused(address string, p models.EmailService, userID uu
 	if !ok {
 		return "The sender address " + address + " is not valid.", nil
 	}
+	host, username := provider.Login(p.Provider, p.Configuration)
 	if servers := sender.Mailbox(domain); servers != nil {
-		if host, username := provider.Login(p.Provider, p.Configuration); sender.SignedIn(clean, servers, host, username) {
+		if sender.SignedIn(clean, servers, host, username) {
 			return "", nil
 		}
 		return clean + " can only be used with a provider that signs in to " + servers[0] + " as that address.", nil
+	}
+	if sender.ChecksSenders(host) {
+		return "", nil
 	}
 	verified, err := s.verified(domain, userID)
 	if err != nil || verified {

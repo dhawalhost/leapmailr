@@ -82,6 +82,10 @@ func smtpConfig(kind string, raw map[string]interface{}) (Config, error) {
 	}
 
 	cfg := Config{Host: str("host"), Port: 587, Username: str("username"), Password: str("password"), UseTLS: true}
+	if region := str("region"); region != "" && strings.HasPrefix(cfg.Host, "email-smtp.") && strings.HasSuffix(cfg.Host, ".amazonaws.com") {
+		// The dashboard fills in one region's server and asks for the region separately.
+		cfg.Host = "email-smtp." + region + ".amazonaws.com"
+	}
 	switch p := raw["port"].(type) {
 	case float64:
 		cfg.Port = int(p)

@@ -49,6 +49,19 @@ func TestCovers(t *testing.T) {
 	}
 }
 
+func TestChecksSenders(t *testing.T) {
+	for host, want := range map[string]bool{
+		"smtp.sendgrid.net": true, "SMTP.SendGrid.net.": true, "smtp.eu.sendgrid.net": true, "email-smtp.ap-south-1.amazonaws.com": true,
+		"smtp.postmarkapp.com": true, "smtp-broadcasts.postmarkapp.com": true, "smtp.resend.com": true,
+		"smtp.mailgun.org": false, "smtp-relay.brevo.com": false, "smtp.sendgrid.net.evil.test": false, "evil-smtp.resend.com": false,
+		"ec2-1-2-3-4.compute-1.amazonaws.com": false, "email-smtp.x.evil.amazonaws.com": false, "": false,
+	} {
+		if got := ChecksSenders(host); got != want {
+			t.Errorf("%q: %v", host, got)
+		}
+	}
+}
+
 func TestPersonalAddressNeedsItsOwnServer(t *testing.T) {
 	gmail := Mailbox("gmail.com")
 	for _, c := range []struct {

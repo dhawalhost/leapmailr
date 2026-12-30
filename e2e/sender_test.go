@@ -215,3 +215,26 @@ func TestMissingRecordWarnsThenStops(t *testing.T) {
 		t.Fatal("the record is back, but the domain is not")
 	}
 }
+
+func TestProvidersThatCheckSendersNeedNoRecord(t *testing.T) {
+	a := newAccount(t)
+	host := unique("sg") + ".example"
+	add := func(from string) string {
+		t.Helper()
+		why, _ := a.do(t, 201, "POST", "/api/v1/email-services", M{"name": "x", "provider": "sendgrid", "from_email": from, "configuration": M{"api_key": "SG.x"}})["sender_problem"].(string)
+		return why
+	}
+	if why := add("hello@" + host); why != "" {
+		t.Fatal(why)
+	}
+	if n := len(a.do(t, 200, "GET", "/api/v1/sender-domains", nil)["domains"].([]any)); n != 0 {
+		t.Fatalf("asks for %d records nobody needs", n)
+	}
+	if why := add("someone@gmail.com"); !strings.Contains(why, "smtp.gmail.com") {
+		t.Fatal(why)
+	}
+	// The same address through an ordinary server still needs our record.
+	if why, _ := a.service(t, good.port, M{"from_email": "hello@" + host})["sender_problem"].(string); !strings.Contains(why, "not verified") {
+		t.Fatal(why)
+	}
+}

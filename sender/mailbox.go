@@ -1,6 +1,9 @@
 package sender
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Nobody but Google can verify gmail.com. An address at such a company is
 // proved by signing in to that company's own server with it, because the
@@ -45,4 +48,14 @@ func SignedIn(address string, servers []string, host, username string) bool {
 		}
 	}
 	return false
+}
+
+// These companies refuse mail from senders their customer hasn't verified with
+// them, so asking for our record too would only repeat it. Add a company here
+// only if it does that for every account and every message.
+var strict = regexp.MustCompile(`^(smtp(\.eu)?\.sendgrid\.net|email-smtp(-fips)?\.[a-z0-9-]+\.amazonaws\.com|smtp(-broadcasts)?\.postmarkapp\.com|smtp\.resend\.com)$`)
+
+// ChecksSenders reports whether the company behind a server verifies senders itself.
+func ChecksSenders(host string) bool {
+	return strict.MatchString(strings.ToLower(strings.TrimSuffix(host, ".")))
 }

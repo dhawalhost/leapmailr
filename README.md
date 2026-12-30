@@ -68,7 +68,9 @@ Useful fields for `/email/send`: `service_id`, `schedule_at`, `attachments`, `re
 
 ## Sender domains
 
-Customers can only send from domains they have proved are theirs. In the dashboard, under Settings, Domains, each domain gets a TXT record like this:
+Customers can only send from domains they have proved are theirs. SendGrid, Amazon SES, Postmark and Resend check this themselves and refuse other senders, so nothing more is needed there.
+
+With any other server, the customer adds a TXT record. It is shown in the dashboard, under Settings, Domains, and looks like this:
 
 ```
 _leapmailr.example.com  TXT  leapmailr-verify=<token>
