@@ -30,6 +30,8 @@ type Export struct {
 	Templates   []models.Template        `json:"templates"`
 	Forms       []models.Form            `json:"forms"`
 	AutoReplies []models.AutoReplyConfig `json:"auto_replies"`
+
+	Destinations []sealedDestination `json:"destinations"`
 }
 
 // Logins stay encrypted with this server's key, so a stolen file does not
@@ -43,6 +45,12 @@ type sealedProvider struct {
 type sealedCaptcha struct {
 	models.CaptchaConfig
 	Secret string `json:"secret"`
+}
+
+type sealedDestination struct {
+	models.FormDestination
+	Address string `json:"address"`
+	Secret  string `json:"secret"`
 }
 
 type sealed struct {
@@ -78,12 +86,13 @@ func exportUser(db *gorm.DB, userID uuid.UUID) (*Export, error) {
 	e := &Export{Version: exportVersion, CreatedAt: time.Now().UTC()}
 	var providers []models.EmailService
 	var captchas []models.CaptchaConfig
+	var destinations []models.FormDestination
 	// One snapshot, so a template and the form that uses it always match.
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").Error; err != nil {
 			return err
 		}
-		for _, list := range []any{&e.Projects, &providers, &captchas, &e.Templates, &e.Forms, &e.AutoReplies} {
+		for _, list := range []any{&e.Projects, &providers, &captchas, &e.Templates, &e.Forms, &e.AutoReplies, &destinations} {
 			if err := tx.Where(queryUserID, userID).Order("created_at").Find(list).Error; err != nil {
 				return err
 			}
@@ -109,6 +118,16 @@ func exportUser(db *gorm.DB, userID uuid.UUID) (*Export, error) {
 			return nil, err
 		}
 		e.Captchas = append(e.Captchas, s)
+	}
+	for _, d := range destinations {
+		s := sealedDestination{FormDestination: d}
+		if s.Address, err = seal(enc, userID, d.Address); err != nil {
+			return nil, err
+		}
+		if s.Secret, err = seal(enc, userID, d.Secret); err != nil {
+			return nil, err
+		}
+		e.Destinations = append(e.Destinations, s)
 	}
 	return e, nil
 }
@@ -271,6 +290,23 @@ func restoreUser(db *gorm.DB, userID uuid.UUID, e *Export) (*Restored, error) {
 				f.IsActive = false // don't open a form to spam that had a CAPTCHA
 			}
 			if err := add(&r.Forms, f); err != nil {
+				return err
+			}
+		}
+		for i := range e.Destinations {
+			d := e.Destinations[i].FormDestination
+			d.UserID, d.Address, d.Secret = userID, unseal(enc, userID, e.Destinations[i].Address), unseal(enc, userID, e.Destinations[i].Secret)
+			if d.Address == "" || (d.Kind == models.DestinationWebhook) != (d.Secret != "") {
+				continue // it can't be used without them
+			}
+			var n int64
+			if err := tx.Model(&models.FormDestination{}).Where("id = ?", d.ID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				continue
+			}
+			if err := addDestination(tx, &d); err != nil && !IsNotFound(err) && !IsInvalid(err) {
 				return err
 			}
 		}

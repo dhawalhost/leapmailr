@@ -62,7 +62,8 @@ func rotateEncryptionKey(tx *gorm.DB) error {
 	}
 	columns := [][2]string{{"email_services", "configuration"}, {"captcha_configs", "secret_key"},
 		{"users", "private_key"}, {"users", "mfa_secret"}, {"users", "mfa_backup_codes"}, {"email_jobs", "payload"},
-		{"drive_connections", "refresh_token"}}
+		{"drive_connections", "refresh_token"},
+		{"form_destinations", "address"}, {"form_destinations", "secret"}}
 	total := 0
 	for _, c := range columns {
 		table, column := c[0], c[1]

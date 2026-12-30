@@ -84,6 +84,8 @@ type Form struct {
 	KeepDays        *int           `json:"keep_days" gorm:"not null;default:365"` // 0 keeps submissions until they are deleted
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
+
+	Destinations []FormDestination `json:"destinations,omitempty" gorm:"-"`
 }
 
 // FormRequest creates or replaces a form's settings.

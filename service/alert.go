@@ -76,8 +76,11 @@ func (s *AlertService) announce(a models.Alert) {
 		return
 	}
 	n := notice{subject: a.Title, body: a.Message, link: appURL() + "/dashboard/services", button: "Check your providers"}
-	if a.Kind == models.AlertForm {
+	switch a.Kind {
+	case models.AlertForm:
 		n.link, n.button = appURL()+"/dashboard/inbox", "Open your inbox"
+	case models.AlertForward:
+		n.link, n.button = appURL()+"/dashboard/forms", "See your forms"
 	}
 	if s.email(a, n) {
 		s.db.Model(&models.Alert{}).Where("id = ?", a.ID).Update("emailed_at", time.Now())
@@ -123,7 +126,8 @@ func (s *AlertService) Open(userID uuid.UUID) ([]models.Alert, error) {
 	alerts := []models.Alert{}
 	err := s.db.Where(`user_id = ? AND resolved_at IS NULL AND (
 		(kind = 'provider' AND EXISTS (SELECT 1 FROM email_services p WHERE p.id = target_id AND p.status <> 'inactive')) OR
-		(kind = 'form' AND EXISTS (SELECT 1 FROM forms f WHERE f.id = target_id)))`, userID).Order("created_at DESC").Limit(20).Find(&alerts).Error
+		(kind = 'form' AND EXISTS (SELECT 1 FROM forms f WHERE f.id = target_id)) OR
+		(kind = 'forward' AND EXISTS (SELECT 1 FROM form_destinations d WHERE d.id = target_id)))`, userID).Order("created_at DESC").Limit(20).Find(&alerts).Error
 	return alerts, err
 }
 

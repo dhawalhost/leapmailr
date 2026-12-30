@@ -17,7 +17,7 @@ import (
 // Submissions one account can keep. Past this they are still emailed.
 const maxSavedSubmissions = 20000
 
-// save stores a submission. It returns false when the account's inbox is full.
+// save stores a submission and what still has to go to other apps. It returns false when the account's inbox is full.
 func (s *FormService) save(sub *models.FormSubmission) (bool, error) {
 	var kept int64
 	if err := s.db.Model(&models.FormSubmission{}).Where(queryUserID, sub.UserID).Count(&kept).Error; err != nil {
@@ -26,7 +26,12 @@ func (s *FormService) save(sub *models.FormSubmission) (bool, error) {
 	if kept >= maxSavedSubmissions {
 		return false, nil
 	}
-	return true, s.db.Create(sub).Error
+	return true, s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(sub).Error; err != nil {
+			return err
+		}
+		return queueForwards(tx, sub)
+	})
 }
 
 // sendCopy emails a submission to the form's owner. If it can't be queued, a
@@ -89,6 +94,8 @@ type SubmissionRow struct {
 	SentTo      string `json:"sent_to"`
 	EmailStatus string `json:"email_status"`
 	EmailError  string `json:"email_error"`
+
+	Forwards []ForwardRow `json:"forwards" gorm:"-"`
 }
 
 func (s *FormService) submissions(userID uuid.UUID, f SubmissionFilter) *gorm.DB {
@@ -123,7 +130,10 @@ func (s *FormService) Submissions(userID uuid.UUID, f SubmissionFilter) ([]Submi
 	}
 	rows := []SubmissionRow{}
 	err := s.submissions(userID, f).Select(submissionColumns).Order("s.created_at DESC, s.id").Limit(f.Limit).Offset(f.Offset).Scan(&rows).Error
-	return rows, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	return rows, total, s.addForwards(rows)
 }
 
 // ChangeSubmissions applies one action to submissions the user owns.

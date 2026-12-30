@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dhawalhost/gokit/bulkhead"
 	"github.com/dhawalhost/leapmailr/message"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/provider"
+	"github.com/dhawalhost/leapmailr/worker"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -67,15 +67,9 @@ type Options struct {
 // Queue delivers stored emails. Several servers can run one each.
 type Queue struct {
 	Options
-	wake     chan struct{}
+	*worker.Pool[models.EmailJob]
 	limiters sync.Map // provider ID -> *rate.Limiter
 	breakers *breakers
-
-	// One customer can't use every worker, so a slow provider of theirs never
-	// holds up everyone else.
-	perCustomer *bulkhead.PartitionedBulkhead
-	mu          sync.Mutex
-	full        map[uuid.UUID]time.Time // customers at their limit, until when
 }
 
 // New creates a queue. Call Run to start it.
@@ -89,99 +83,14 @@ func New(o Options) *Queue {
 	if o.Log == nil {
 		o.Log = zap.NewNop()
 	}
-	return &Queue{Options: o, wake: make(chan struct{}, 1), full: map[uuid.UUID]time.Time{},
-		breakers:    newBreakers(2 * o.RetryBase),
-		perCustomer: bulkhead.NewPartitionedBulkhead(bulkhead.Config{MaxConcurrent: max(1, o.Workers-o.Workers/5)})}
-}
-
-// Wake makes the queue look for new emails now instead of within a second.
-func (q *Queue) Wake() {
-	select {
-	case q.wake <- struct{}{}:
-	default:
-	}
-}
-
-// Run delivers emails until ctx ends, then waits for those being sent.
-func (q *Queue) Run(ctx context.Context) {
-	slots := make(chan struct{}, q.Workers)
-	var wg sync.WaitGroup
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
-
-	for ctx.Err() == nil {
-		free := q.Workers - len(slots)
-		var jobs []models.EmailJob
-		if free > 0 {
-			var err error
-			if jobs, err = q.Store.Claim(free, q.atLimit()); err != nil {
-				q.Log.Error("could not claim emails", zap.Error(err))
-			}
-		}
-		for _, job := range jobs {
-			slots <- struct{}{}
-			wg.Add(1)
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						q.Log.Error("delivery panicked", zap.Stringer("job", job.ID), zap.Any("panic", r), zap.Stack("stack"))
-					}
-					<-slots
-					wg.Done()
-					q.Wake()
-				}()
-				q.take(job)
-			}()
-		}
-		if len(jobs) > 0 && len(jobs) == free {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-q.wake:
-		case <-tick.C:
-		}
-	}
-	wg.Wait()
-}
-
-// atLimit lists customers who had too many emails running a moment ago.
-func (q *Queue) atLimit() []uuid.UUID {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	var ids []uuid.UUID
-	for id, until := range q.full {
-		if time.Now().After(until) {
-			delete(q.full, id)
-		} else {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
-func (q *Queue) setFull(id uuid.UUID, full bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if full {
-		// This may be set just after their last email finished, so it expires.
-		q.full[id] = time.Now().Add(time.Second)
-	} else {
-		delete(q.full, id)
-	}
-}
-
-// take processes a job unless its customer has too many running already.
-func (q *Queue) take(job models.EmailJob) {
-	err := q.perCustomer.Get(job.UserID.String()).Execute(context.Background(), func() error {
-		defer q.setFull(job.UserID, false)
-		q.process(job)
-		return nil
+	q := &Queue{Options: o, breakers: newBreakers(2 * o.RetryBase)}
+	q.Pool = worker.New(o.Workers, o.Log, worker.Jobs[models.EmailJob]{
+		Claim:    o.Store.Claim,
+		Customer: func(job models.EmailJob) uuid.UUID { return job.UserID },
+		Do:       q.process,
+		GiveBack: func(job models.EmailJob) { q.note(job, "postpone", o.Store.Postpone(job, 0)) },
 	})
-	if errors.Is(err, bulkhead.ErrBulkheadFull) {
-		q.setFull(job.UserID, true)
-		q.note(job, "postpone", q.Store.Postpone(job, 0))
-	}
+	return q
 }
 
 // note logs a failed write. The lease runs out later and the job is picked up

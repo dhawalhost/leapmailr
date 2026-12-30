@@ -6,34 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"net/smtp"
-	"os"
 	"strconv"
-	"syscall"
 	"time"
+
+	"github.com/dhawalhost/leapmailr/netguard"
 )
-
-func allowPrivate() bool { return os.Getenv("ALLOW_PRIVATE_SMTP") == "true" }
-
-var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
-
-// blockPrivateAddress stops customers pointing a "mail server" at our own
-// network. It runs after DNS resolution, so DNS rebinding does not bypass it.
-func blockPrivateAddress(_, address string, _ syscall.RawConn) error {
-	if allowPrivate() {
-		return nil
-	}
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	ip := ap.Addr().Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || carrierNAT.Contains(ip) {
-		return errors.New("connections to private network addresses are not allowed")
-	}
-	return nil
-}
 
 // CheckPort refuses ports that are not used for SMTP.
 func CheckPort(port int) error {
@@ -41,7 +19,7 @@ func CheckPort(port int) error {
 	case 25, 465, 587, 2465, 2525, 2587:
 		return nil
 	}
-	if allowPrivate() {
+	if netguard.AllowPrivate() {
 		return nil
 	}
 	return fmt.Errorf("port %d is not an SMTP port (use 25, 465, 587 or 2525)", port)
@@ -65,7 +43,7 @@ func (s smtpSender) Send(ctx context.Context, m Envelope) error {
 	}
 
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	dialer := &net.Dialer{Timeout: dialTimeout, Control: blockPrivateAddress}
+	dialer := &net.Dialer{Timeout: dialTimeout, Control: netguard.Control}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fail("connect", err)

@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/delivery"
 	"github.com/dhawalhost/leapmailr/erasure"
+	"github.com/dhawalhost/leapmailr/forward"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/provider"
 	"github.com/google/uuid"
@@ -17,13 +19,40 @@ import (
 
 // wakeQueue is replaced when the queue starts. Until then emails wait in the
 // database, which is safe.
-var wakeQueue = func() {}
+var wakeQueue, wakeForwards = func() {}, func() {}
 
-// NewQueue connects the delivery queue to the rest of the app.
+// NewQueues prepares the queues for emails and form messages. The function it
+// returns works until ctx ends, then finishes what is in progress.
+func NewQueues() (run func(ctx context.Context)) {
+	emails, forwards := newQueue(), newForwardQueue()
+	return func(ctx context.Context) {
+		var wg sync.WaitGroup
+		wg.Go(func() { emails.Run(ctx) })
+		wg.Go(func() { forwards.Run(ctx) })
+		wg.Wait()
+	}
+}
+
+func retryBase() time.Duration {
+	seconds, _ := strconv.ParseFloat(os.Getenv("RETRY_BASE_SECONDS"), 64)
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func newForwardQueue() *forward.Queue {
+	q := forward.NewQueue(forward.Options{
+		Store:     forward.NewStore(database.GetDB(), inboxLink()),
+		Attempted: NewAlertService().Forwarded,
+		Log:       zap.L().Named("forward"),
+		RetryBase: retryBase(),
+	})
+	wakeForwards = q.Wake
+	return q
+}
+
+// newQueue connects the delivery queue to the rest of the app.
 // WORKER_CONCURRENCY and RETRY_BASE_SECONDS tune it.
-func NewQueue() *delivery.Queue {
+func newQueue() *delivery.Queue {
 	workers, _ := strconv.Atoi(os.Getenv("WORKER_CONCURRENCY"))
-	retry, _ := strconv.ParseFloat(os.Getenv("RETRY_BASE_SECONDS"), 64)
 	q := delivery.New(delivery.Options{
 		Store:     delivery.NewStore(database.GetDB()),
 		Blocklist: NewSuppressionService(),
@@ -31,7 +60,7 @@ func NewQueue() *delivery.Queue {
 		Open:      provider.Open,
 		Log:       zap.L().Named("delivery"),
 		Workers:   workers,
-		RetryBase: time.Duration(retry * float64(time.Second)),
+		RetryBase: retryBase(),
 	})
 	wakeQueue = q.Wake
 	return q
@@ -74,6 +103,10 @@ func housekeeping() {
 		if err := db.Exec(sql).Error; err != nil {
 			zap.L().Error("housekeeping failed", zap.String("what", what), zap.Error(err))
 		}
+	}
+	// After the messages themselves, so nothing about a deleted one stays.
+	if err := db.Exec("DELETE FROM forwards f WHERE NOT EXISTS (SELECT 1 FROM form_submissions s WHERE s.id = f.submission_id)").Error; err != nil {
+		zap.L().Error("housekeeping failed", zap.String("what", "forwards"), zap.Error(err))
 	}
 	if err := erasure.Leftovers(db); err != nil {
 		zap.L().Error("housekeeping failed", zap.Error(err))

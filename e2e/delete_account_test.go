@@ -58,7 +58,8 @@ func (a account) fill(t *testing.T, mark string) {
 	a.do(t, 201, "POST", "/api/v1/contacts", M{"email": "c-" + mark + "@example.com", "name": mark})
 	a.do(t, 201, "POST", "/api/v1/captcha", M{"provider": "hcaptcha", "site_key": mark, "secret_key": "k"})
 	a.do(t, 201, "POST", "/api/v1/autoreplies", M{"name": mark, "subject": "We got it", "body": "<p>Thanks</p>"})
-	_, path := a.form(t, M{"name": mark, "to_email": "no-" + mark + "@example.com"}) // blocked, so it raises an alert
+	form, path := a.form(t, M{"name": mark, "to_email": "no-" + mark + "@example.com"}) // blocked, so it raises an alert
+	a.destination(t, form, "webhook", "http://127.0.0.1:9/"+mark)
 	must(t, 200, "POST", path, M{"email": "v-" + mark + "@example.com", "message": mark})
 	eventually(t, "no alert", func() bool { return len(alerts(t, a)) == 1 })
 	a.do(t, 201, "POST", "/api/v1/api-keys", M{"name": mark})
@@ -73,7 +74,7 @@ func TestDeleteAccountLeavesNothingBehind(t *testing.T) {
 	trip(t, &a, "/api/v1/backups/connect", person(unique("drive"), mark+"@gmail.com", true))
 
 	before := find(t, a.id, a.email, mark)
-	for _, table := range []string{"email_logs", "email_jobs", "form_submissions", "alerts", "audit_logs", "template_revisions", "drive_connections"} {
+	for _, table := range []string{"email_logs", "email_jobs", "form_submissions", "alerts", "audit_logs", "template_revisions", "drive_connections", "form_destinations", "forwards"} {
 		if before[table] == 0 {
 			t.Errorf("the test put nothing in %s", table)
 		}
