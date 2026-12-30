@@ -190,7 +190,7 @@ func (q *Queue) process(job models.EmailJob) {
 	if suppressed, _, err := NewSuppressionService().IsEmailSuppressed(email.ToEmail, job.UserID); err != nil {
 		return
 	} else if suppressed {
-		q.finish(job, email, models.StatusFailed, "The recipient is on the suppression list.", nil)
+		q.finish(job, email, models.StatusFailed, "The recipient is on your list of blocked addresses.", nil)
 		return
 	}
 	payload, err := decodePayload(job.Payload)
@@ -229,13 +229,14 @@ func (q *Queue) process(job models.EmailJob) {
 			attempt.Error = err.Error()
 		}
 		q.db.Create(&attempt)
+		q.watchProvider(job.UserID, svc, err, len(services) > 1)
 
 		switch outcome {
 		case outcomeSent:
 			q.finish(job, email, models.StatusSent, "", map[string]interface{}{
 				"sent_at": time.Now(), "service_id": svc.ID, "from_email": from, "from_name": name})
-			if svc.Status == "error" {
-				q.db.Model(&models.EmailService{}).Where("id = ?", svc.ID).Updates(map[string]interface{}{"status": "active", "last_error": ""})
+			if svc.Status == "error" || svc.LastError != "" {
+				q.db.Model(&models.EmailService{}).Where("id = ? AND status <> 'inactive'", svc.ID).Updates(map[string]interface{}{"status": "active", "last_error": ""})
 			}
 			return
 		case outcomeRejected:
@@ -325,11 +326,16 @@ func (q *Queue) finish(job models.EmailJob, email models.EmailLog, status, messa
 	})
 	if err != nil {
 		log.Printf("queue: could not record %s for email %s: %v", status, email.ID, err)
+		return
 	}
+	q.watchForm(email, status, message)
 }
 
 func (q *Queue) cleanup() {
 	now := time.Now()
 	q.db.Where("expires_at < ?", now).Delete(&models.AuthToken{})
 	q.db.Where("expires_at < ?", now).Delete(&models.AccountToken{})
+	q.db.Exec(`DELETE FROM form_submissions s USING forms f WHERE f.id = s.form_id AND
+		((f.keep_days > 0 AND s.created_at < now() - f.keep_days * interval '1 day') OR s.spam_at < now() - interval '30 days')`)
+	q.db.Where("resolved_at < ?", now.AddDate(0, 0, -90)).Delete(&models.Alert{})
 }

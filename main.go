@@ -301,6 +301,23 @@ func main() {
 				autoreplies.GET("/logs", handlers.GetAutoReplyLogsHandler)
 			}
 
+			// Messages people sent through forms
+			submissions := protected.Group("/submissions")
+			{
+				submissions.GET("", handlers.ListSubmissionsHandler)
+				submissions.GET("/export", handlers.ExportSubmissionsHandler)
+				submissions.PATCH("", handlers.ChangeSubmissionsHandler)
+				submissions.POST("/:id/send", handlers.ResendSubmissionHandler)
+			}
+
+			// Providers and forms that stopped delivering
+			alerts := protected.Group("/alerts")
+			{
+				alerts.GET("", handlers.ListAlertsHandler)
+				alerts.PUT("/settings", handlers.AlertSettingsHandler)
+				alerts.POST("/:id/dismiss", handlers.DismissAlertHandler)
+			}
+
 			// Email tracking and analytics
 			tracking := protected.Group("/analytics")
 			{

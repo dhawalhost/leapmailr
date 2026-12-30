@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -18,6 +19,7 @@ import (
 const (
 	maxFormFields     = 50
 	maxFormFieldBytes = 20000
+	maxFormBytes      = 64 << 10
 )
 
 // FormService manages public form endpoints and their submissions.
@@ -74,6 +76,9 @@ func (s *FormService) apply(f *models.Form, req models.FormRequest) error {
 	f.TemplateID, f.ServiceID, f.CaptchaConfigID = req.TemplateID, req.ServiceID, req.CaptchaConfigID
 	f.AllowedDomains, f.CollectContacts = domains, req.CollectContacts
 	f.IsActive = req.IsActive == nil || *req.IsActive
+	if req.KeepDays != nil {
+		f.KeepDays = req.KeepDays
+	}
 	return nil
 }
 
@@ -102,13 +107,18 @@ func (s *FormService) Update(id uuid.UUID, req models.FormRequest, userID uuid.U
 	return f, s.db.Omit("submission_count").Save(f).Error
 }
 
-// Delete removes a form
+// Delete removes a form and the submissions saved for it
 func (s *FormService) Delete(id, userID uuid.UUID) error {
-	res := s.db.Where("id = ? AND user_id = ?", id, userID).Delete(&models.Form{})
-	if res.Error == nil && res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return res.Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&models.Form{})
+		if res.Error == nil && res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if res.Error != nil {
+			return res.Error
+		}
+		return tx.Where("form_id = ?", id).Delete(&models.FormSubmission{}).Error
+	})
 }
 
 func hostOf(s string) string {
@@ -191,31 +201,38 @@ func (s *FormService) Submit(key, origin string, fields map[string]interface{}) 
 		}
 	}
 
-	emails := NewEmailService()
-	t := formTemplate(params)
-	if f.TemplateID != nil {
-		if t, err = emails.template(*f.TemplateID, f.UserID); err != nil {
-			return err
+	text := func(keys ...string) string {
+		for _, k := range keys {
+			if v, _ := params[k].(string); v != "" {
+				return v
+			}
 		}
+		return ""
 	}
-	params["form_name"] = f.Name
-	svc, err := emails.sendingService(f.ServiceID, f.ProjectID, f.UserID)
+	raw, err := json.Marshal(params)
 	if err != nil {
 		return err
 	}
-	if _, err := emails.enqueue(draft{userID: f.UserID, template: t, templateID: f.TemplateID, service: svc, params: params,
-		toEmail: f.ToEmail, replyTo: visitor, metadata: fmt.Sprintf(`{"form_id": %q}`, f.ID)}); err != nil {
+	sub := models.FormSubmission{ID: uuid.New(), UserID: f.UserID, FormID: f.ID, Fields: raw, Email: visitor,
+		Name: truncate(text("name", "from_name", "full_name"), 255)}
+	saved, err := s.save(&sub)
+	if err != nil {
 		return err
+	}
+	svc, err := s.sendCopy(f, &sub, params, saved)
+	if err != nil && !saved {
+		return err // the visitor should know that nobody will see this
 	}
 	s.db.Model(&models.Form{}).Where("id = ?", f.ID).UpdateColumn("submission_count", gorm.Expr("submission_count + 1"))
 
 	if visitor != "" {
 		if f.CollectContacts {
-			text := func(k string) string { v, _ := params[k].(string); return v }
-			_, _ = CreateContact(models.CreateContactRequest{Email: visitor, Name: truncate(firstNonEmpty(text("name"), text("from_name")), 255),
+			_, _ = CreateContact(models.CreateContactRequest{Email: visitor, Name: truncate(text("name", "from_name"), 255),
 				Phone: truncate(text("phone"), 50), Company: truncate(text("company"), 255), Source: "form", Tags: []string{f.Name}}, f.UserID)
 		}
-		emails.QueueConfiguredAutoReply(f.UserID, &svc.ID, true, visitor, params)
+		if svc != nil {
+			NewEmailService().QueueConfiguredAutoReply(f.UserID, &svc.ID, true, visitor, params)
+		}
 	}
 	wakeQueue()
 	return nil
@@ -236,6 +253,7 @@ func cleanFields(fields map[string]interface{}) (map[string]interface{}, error) 
 		return nil, invalid("too many fields")
 	}
 	out := map[string]interface{}{}
+	size := 0
 	for k, v := range fields {
 		if internalFields[k] {
 			continue
@@ -247,6 +265,9 @@ func cleanFields(fields map[string]interface{}) (map[string]interface{}, error) 
 		case string:
 			if len(v) > maxFormFieldBytes {
 				return nil, invalid("%s is too long", k)
+			}
+			if size += len(k) + len(v); size > maxFormBytes {
+				return nil, invalid("the message is too long")
 			}
 			out[k] = v
 		case float64, bool:

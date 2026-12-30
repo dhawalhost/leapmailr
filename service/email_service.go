@@ -334,6 +334,7 @@ func (s *EmailServiceManager) TestEmailService(serviceID, userID uuid.UUID, req 
 	}
 	s.db.Model(&emailLog).Updates(map[string]interface{}{"status": models.StatusSent, "sent_at": time.Now()})
 	s.db.Model(&service).Updates(map[string]interface{}{"status": "active", "last_error": ""})
+	NewAlertService().Resolve(service.ID)
 	return &models.TestEmailServiceResponse{Success: true, Message: "Test email accepted by " + service.Name + " for " + req.ToEmail}, nil
 }
 
