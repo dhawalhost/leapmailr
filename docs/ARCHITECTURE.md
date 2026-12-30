@@ -22,6 +22,7 @@ request ─► middleware ─► handlers ─► service ─► models (PostgreS
 | `delivery` | Take queued emails to a provider: route, fail over, retry, never send twice | Templates, forms, alerts |
 | `provider` | Talk to one email provider | The queue and the database |
 | `message` | Turn a template and its values into a finished email | Everything else |
+| `erasure` | Delete everything that belongs to an account | Everything else |
 | `models` | The tables | Everything else |
 
 Imports only go down this list. `service/background.go` is the one place where delivery is connected to the rest.

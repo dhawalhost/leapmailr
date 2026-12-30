@@ -8,6 +8,7 @@ import (
 
 	"github.com/dhawalhost/leapmailr/database"
 	"github.com/dhawalhost/leapmailr/delivery"
+	"github.com/dhawalhost/leapmailr/erasure"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/provider"
 	"github.com/google/uuid"
@@ -73,5 +74,8 @@ func housekeeping() {
 		if err := db.Exec(sql).Error; err != nil {
 			zap.L().Error("housekeeping failed", zap.String("what", what), zap.Error(err))
 		}
+	}
+	if err := erasure.Leftovers(db); err != nil {
+		zap.L().Error("housekeeping failed", zap.Error(err))
 	}
 }

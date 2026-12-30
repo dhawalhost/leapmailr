@@ -22,9 +22,10 @@ import (
 
 // What a trip to Google's sign-in page is for.
 const (
-	GoogleSignIn = "signin"
-	GoogleLink   = "link"
-	GoogleDrive  = "drive"
+	GoogleSignIn  = "signin"
+	GoogleConfirm = "confirm" // before deleting an account
+	GoogleLink    = "link"
+	GoogleDrive   = "drive"
 )
 
 const (

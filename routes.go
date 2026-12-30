@@ -92,12 +92,14 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 			protected.POST("/auth/logout", handlers.LogoutHandler)
 			protected.POST("/auth/change-password", handlers.RequireSession(), handlers.ChangePasswordHandler)
 			protected.POST("/auth/resend-verification", handlers.RequireSession(), handlers.ResendVerificationHandler)
+			protected.DELETE("/account", handlers.RequireSession(), handlers.DeleteAccountHandler)
 
 			// Google account
 			google := protected.Group("/google", handlers.RequireSession())
 			{
 				google.GET("", handlers.GoogleStatusHandler)
 				google.POST("/link", handlers.GoogleLinkHandler)
+				google.POST("/confirm", handlers.GoogleConfirmHandler)
 				google.DELETE("/link", handlers.GoogleUnlinkHandler)
 			}
 

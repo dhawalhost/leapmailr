@@ -13,7 +13,7 @@ var (
 	healthMonitor *monitoring.HealthMonitor
 	startTime     time.Time
 	// Version is the release, and is kept in step with charts/Chart.yaml.
-	Version = "0.5.1"
+	Version = "0.6.0"
 )
 
 func init() {
