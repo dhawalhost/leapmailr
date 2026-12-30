@@ -15,14 +15,19 @@ request ─► middleware ─► handlers ─► service ─► models (PostgreS
                                     Observer (alerts)
 ```
 
+Form messages for other apps take a second, smaller path: `service` saves the message and a row in `forwards` together, and `forward` sends it to Slack, Discord or a web address.
+
 | Package | Its one job | It must not know about |
 | --- | --- | --- |
 | `handlers` | Read a request, call a service, write the answer | SQL, email delivery |
 | `service` | The rules of the product: accounts, templates, forms, alerts | HTTP |
 | `delivery` | Take queued emails to a provider: route, fail over, retry, never send twice | Templates, forms, alerts |
+| `forward` | Take form messages to other apps: retry, slow down when asked | Accounts, email, alerts |
+| `worker` | Run queued jobs and share the workers fairly between customers | What the jobs are |
 | `provider` | Talk to one email provider | The queue and the database |
 | `message` | Turn a template and its values into a finished email | Everything else |
 | `erasure` | Delete everything that belongs to an account | Everything else |
+| `netguard` | Keep customer-chosen addresses away from our own network | Everything else |
 | `models` | The tables | Everything else |
 
 Imports only go down this list. `service/background.go` is the one place where delivery is connected to the rest.
@@ -32,14 +37,15 @@ Imports only go down this list. `service/background.go` is the one place where d
 | To change this | Do this |
 | --- | --- |
 | Add a provider with its own HTTP API | Implement `provider.Sender` and return it from `provider.New` |
-| Keep the queue somewhere other than PostgreSQL | Implement `delivery.Store` |
+| Send form messages to another app | Add a kind to `forward/forward.go` and a function that builds its request |
+| Keep a queue somewhere other than PostgreSQL | Implement `delivery.Store` or `forward.Store` |
 | React to sent or failed emails | Implement `delivery.Observer` |
 
-`delivery/queue_test.go` replaces all three to test the queue without a database or a mail server.
+`delivery/queue_test.go` replaces the sender, store and observer to test the queue without a database or a mail server.
 
 ## Patterns in use
 
-- **Outbox.** An email and its job are saved in one transaction, so an accepted email is never lost.
+- **Outbox.** An email and its job are saved in one transaction, so an accepted email is never lost. Form messages and their copies for other apps work the same way.
 - **Lease.** A worker holds a job for five minutes. If the server dies, another worker picks it up. If it died while handing the email over, the email becomes `unconfirmed` instead of being sent twice.
 - **Circuit breaker** (`gokit/circuitbreaker`). A provider that fails three times in a row goes to the back of the line for a minute, so emails don't wait for it to time out. With no other provider it is still tried.
 - **Bulkhead** (`gokit/bulkhead`). One customer can use at most four in five workers, so a slow provider of theirs doesn't hold up everyone else.

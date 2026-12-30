@@ -138,6 +138,9 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				forms.GET("/:id", handlers.GetFormHandler)
 				forms.PUT("/:id", handlers.UpdateFormHandler)
 				forms.DELETE("/:id", handlers.DeleteFormHandler)
+				forms.POST("/:id/destinations", handlers.AddDestinationHandler)
+				forms.DELETE("/:id/destinations/:destination", handlers.RemoveDestinationHandler)
+				forms.POST("/:id/destinations/:destination/test", handlers.TestDestinationHandler)
 			}
 
 			// Template management
@@ -210,6 +213,7 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.GET("/export", handlers.ExportSubmissionsHandler)
 				submissions.PATCH("", handlers.ChangeSubmissionsHandler)
 				submissions.POST("/:id/send", handlers.ResendSubmissionHandler)
+				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)
 			}
 
 			// Providers and forms that stopped delivering

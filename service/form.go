@@ -31,7 +31,21 @@ func NewFormService() *FormService { return &FormService{db: database.GetDB()} }
 // List returns the user's forms
 func (s *FormService) List(userID uuid.UUID) ([]models.Form, error) {
 	forms := []models.Form{}
-	return forms, s.db.Where("user_id = ?", userID).Order("created_at DESC").Find(&forms).Error
+	if err := s.db.Where(queryUserID, userID).Order("created_at DESC").Find(&forms).Error; err != nil {
+		return nil, err
+	}
+	var all []models.FormDestination
+	if err := s.db.Where(queryUserID, userID).Order("created_at").Find(&all).Error; err != nil {
+		return nil, err
+	}
+	for i := range forms {
+		for _, d := range all {
+			if d.FormID == forms[i].ID {
+				forms[i].Destinations = append(forms[i].Destinations, d)
+			}
+		}
+	}
+	return forms, nil
 }
 
 // Get returns one of the user's forms
@@ -116,6 +130,12 @@ func (s *FormService) Delete(id, userID uuid.UUID) error {
 		}
 		if res.Error != nil {
 			return res.Error
+		}
+		if err := tx.Exec("DELETE FROM forwards WHERE destination_id IN (SELECT id FROM form_destinations WHERE form_id = ?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("form_id = ?", id).Delete(&models.FormDestination{}).Error; err != nil {
+			return err
 		}
 		return tx.Where("form_id = ?", id).Delete(&models.FormSubmission{}).Error
 	})
@@ -218,6 +238,11 @@ func (s *FormService) Submit(key, origin string, fields map[string]interface{}) 
 	saved, err := s.save(&sub)
 	if err != nil {
 		return err
+	}
+	if saved {
+		wakeForwards()
+	} else {
+		s.notForwarded(f)
 	}
 	svc, err := s.sendCopy(f, &sub, params, saved)
 	if err != nil && !saved {

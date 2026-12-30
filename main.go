@@ -75,11 +75,11 @@ func run() error {
 	if service.GoogleEnabled() {
 		go service.NewDriveService().RunScheduled(ctx)
 	}
-	queue := service.NewQueue()
+	runQueues := service.NewQueues()
 	queueDone := make(chan struct{})
 	go func() {
 		defer close(queueDone)
-		queue.Run(ctx)
+		runQueues(ctx)
 	}()
 
 	server := &http.Server{Addr: ":" + conf.Port, Handler: router, ReadHeaderTimeout: 10 * time.Second,

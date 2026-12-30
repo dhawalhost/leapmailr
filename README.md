@@ -14,7 +14,7 @@ It is open source and self-hosted, and it uses the provider accounts you already
 - **Safe retries.** Repeat a call with the same `Idempotency-Key` and only one email goes out.
 - **Templates** with `{{variables}}`, HTML escaping and version history.
 - **Scheduled and bulk sending**, with per-provider rate limits and one-click unsubscribe headers.
-- **Forms.** Receive contact form submissions from a static site, with CAPTCHA, a domain list and spam limits. Each one is saved in an inbox before it is emailed, so a provider outage never loses it.
+- **Forms.** Receive contact form submissions from a static site, with CAPTCHA, a domain list and spam limits. Each one is saved in an inbox before it is emailed, so a provider outage never loses it. Messages can also go to Slack, Discord or any web address.
 - **Alerts** by email and in the dashboard when a provider or form stops delivering.
 - **Open and click tracking, suppression lists, contacts and auto-replies.**
 - **MFA, API keys limited to sending, and encrypted provider credentials.**
@@ -91,6 +91,28 @@ Create a form in the dashboard and point your HTML at it:
 ```
 
 The form key is safe to publish. It can only submit to that form, and visitors can't choose who receives the email.
+
+### Send messages to Slack, Discord or your own server
+
+Add up to five apps to a form in the dashboard, under Forms. Each message is saved in the inbox first and then sent to every app. If an app doesn't answer, LeapMailr tries again for about five hours, shows an alert, and lets you send the message again from the inbox. Slack and Discord use their incoming webhook addresses.
+
+A web address gets a `POST` with this JSON:
+
+```json
+{
+  "event": "form.message",
+  "id": "the message ID",
+  "form": {"id": "the form ID", "name": "Contact page"},
+  "name": "Asha",
+  "email": "asha@example.com",
+  "fields": {"name": "Asha", "email": "asha@example.com", "message": "Hello"},
+  "received_at": "2026-12-30T12:00:00Z"
+}
+```
+
+Answer with any 2xx status within 10 seconds. A message can arrive twice if your answer gets lost, so remember the `Idempotency-Key` header, which stays the same.
+
+To check that a request is from LeapMailr, compute HMAC-SHA256 over `X-Webhook-Timestamp`, a dot and the raw body, using the signing secret shown when you added the address. Compare it with `X-Webhook-Signature`, which is `sha256=` and the result in hex. Go programs can use `VerifySignature` from `gokit/webhook`.
 
 ## Delivery events
 

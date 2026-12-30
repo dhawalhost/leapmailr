@@ -323,6 +323,9 @@ func TestDriveBackupAndRestore(t *testing.T) {
 	}
 	a.do(t, 201, "POST", "/api/v1/autoreplies", M{"name": "r", "subject": "s", "body": "b", "email_service_id": svc, "is_active": false, "trigger_on_form": true})
 
+	app := newOtherApp(t, nil)
+	a.do(t, 201, "POST", "/api/v1/forms/"+form["id"].(string)+"/destinations", M{"kind": "webhook", "name": "CRM", "address": app.URL + "/restored-hook"})
+
 	a.do(t, 409, "POST", "/api/v1/backups", nil)
 	if to, _ := trip(t, &a, "/api/v1/backups/connect", person("d", "owner@gmail.com", true)); to != "/dashboard/settings/backups?done=1" {
 		t.Fatal(to)
@@ -336,7 +339,7 @@ func TestDriveBackupAndRestore(t *testing.T) {
 	file := files[0].(M)["id"].(string)
 	var content string
 	google.set(func() { content = google.files[file].content })
-	for _, secret := range []string{`"password"`, "127.0.0.1", a.email} {
+	for _, secret := range []string{`"password"`, "127.0.0.1", "restored-hook", a.email} {
 		if strings.Contains(content, secret) {
 			t.Fatalf("the backup shows %s", secret)
 		}
@@ -366,6 +369,9 @@ func TestDriveBackupAndRestore(t *testing.T) {
 	}
 	// The same IDs work again, with the saved login.
 	a.wait(t, a.send(t, M{"template_id": tmpl, "service_id": svc, "to_email": "restored@example.com"}), "sent")
+
+	must(t, 200, "POST", "/api/v1/f/"+form["form_key"].(string), M{"message": "back"})
+	eventually(t, "the form came back without its web address", func() bool { return len(app.all()) == 1 })
 
 	// Someone else's file gives them no logins, and never touches the owner's items.
 	b := newAccount(t)
