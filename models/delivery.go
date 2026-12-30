@@ -77,6 +77,7 @@ type Form struct {
 	CollectContacts bool           `json:"collect_contacts"`
 	IsActive        bool           `json:"is_active"`
 	SubmissionCount int64          `json:"submission_count" gorm:"not null;default:0"`
+	KeepDays        *int           `json:"keep_days" gorm:"not null;default:365"` // 0 keeps submissions until they are deleted
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
 }
@@ -92,6 +93,7 @@ type FormRequest struct {
 	AllowedDomains  []string   `json:"allowed_domains" binding:"max=50,dive,max=253"`
 	CollectContacts bool       `json:"collect_contacts"`
 	IsActive        *bool      `json:"is_active"`
+	KeepDays        *int       `json:"keep_days" binding:"omitempty,min=0,max=3650"`
 }
 
 // AccountToken is a single-use token for password reset or email verification.

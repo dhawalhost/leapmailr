@@ -1,0 +1,45 @@
+package models
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// FormSubmission is one message a visitor sent through a form. It is saved
+// before anything is emailed, so a broken provider never loses it.
+type FormSubmission struct {
+	ID         uuid.UUID       `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID     uuid.UUID       `json:"-" gorm:"type:uuid;not null;index:idx_submissions_user,priority:1"`
+	FormID     uuid.UUID       `json:"form_id" gorm:"type:uuid;not null;index"`
+	Name       string          `json:"name"`
+	Email      string          `json:"email"`
+	Fields     json.RawMessage `json:"fields" gorm:"type:jsonb;not null"`
+	EmailLogID *uuid.UUID      `json:"email_id" gorm:"type:uuid"` // the copy sent to the form's owner
+	Problem    string          `json:"problem"`                   // why no copy could be queued
+	ReadAt     *time.Time      `json:"read_at"`
+	SpamAt     *time.Time      `json:"spam_at"`
+	CreatedAt  time.Time       `json:"created_at" gorm:"index:idx_submissions_user,priority:2,sort:desc"`
+}
+
+// Kinds of alert.
+const (
+	AlertProvider = "provider" // TargetID is an email service
+	AlertForm     = "form"     // TargetID is a form
+)
+
+// Alert tells a customer that something stopped delivering. Each provider or
+// form has at most one open alert.
+type Alert struct {
+	ID         uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID     uuid.UUID  `json:"-" gorm:"type:uuid;not null;index"`
+	Kind       string     `json:"kind" gorm:"not null"`
+	TargetID   uuid.UUID  `json:"target_id" gorm:"type:uuid;not null;index;uniqueIndex:idx_alerts_open,where:resolved_at IS NULL"`
+	Title      string     `json:"title"`
+	Message    string     `json:"message"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastSeenAt time.Time  `json:"last_seen_at"`
+	EmailedAt  *time.Time `json:"emailed_at"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+}

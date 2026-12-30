@@ -69,6 +69,7 @@ func (s *EmailService) sendingService(id *uuid.UUID, projectID *uuid.UUID, userI
 
 // draft is an email that is ready to be queued.
 type draft struct {
+	id                  uuid.UUID // optional
 	userID              uuid.UUID
 	template            models.Template
 	templateID          *uuid.UUID
@@ -91,7 +92,10 @@ type draft struct {
 
 // enqueue renders the email and stores it with its job in one transaction.
 func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
-	id := uuid.New()
+	id := d.id
+	if id == uuid.Nil {
+		id = uuid.New()
+	}
 	base := utils.GetBaseURL()
 
 	params := make(map[string]interface{}, len(d.params)+1)

@@ -14,7 +14,8 @@ It is open source and self-hosted, and it uses the provider accounts you already
 - **Safe retries.** Repeat a call with the same `Idempotency-Key` and only one email goes out.
 - **Templates** with `{{variables}}`, HTML escaping and version history.
 - **Scheduled and bulk sending**, with per-provider rate limits and one-click unsubscribe headers.
-- **Forms.** Receive contact form submissions from a static site, with CAPTCHA, a domain list and spam limits.
+- **Forms.** Receive contact form submissions from a static site, with CAPTCHA, a domain list and spam limits. Each one is saved in an inbox before it is emailed, so a provider outage never loses it.
+- **Alerts** by email and in the dashboard when a provider or form stops delivering.
 - **Open and click tracking, suppression lists, contacts and auto-replies.**
 - **MFA, API keys limited to sending, and encrypted provider credentials.**
 

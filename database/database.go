@@ -96,6 +96,8 @@ func runMigrations() error {
 		&models.Form{},
 		&models.AccountToken{},
 		&models.DriveConnection{},
+		&models.FormSubmission{},
+		&models.Alert{},
 		&appliedMigration{},
 	)
 }

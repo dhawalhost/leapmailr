@@ -19,6 +19,9 @@ type User struct {
 	IsActive      bool      `json:"is_active" gorm:"default:true"`
 	EmailVerified bool      `json:"email_verified" gorm:"default:false"`
 
+	// AlertsOff stops emails about providers and forms that stopped delivering.
+	AlertsOff bool `json:"-" gorm:"not null;default:false"`
+
 	// GoogleSub is Google's permanent ID of the linked Google account.
 	GoogleSub *string `json:"-" gorm:"uniqueIndex"`
 

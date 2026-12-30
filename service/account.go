@@ -77,10 +77,17 @@ func (s *AuthService) sendAccountEmail(user models.User, purpose, path, subject,
 	}
 	// The token goes in the fragment, which browsers don't send to servers or log.
 	link := appURL() + path + "#token=" + token
-	r, err := renderEmail(models.Template{Subject: subject,
-		HTMLContent: `<p>Hi {{.name}},</p><p>{{.intro}}</p><p><a href="{{.link}}">{{.button}}</a></p><p>If you didn't ask for this, you can ignore this email.</p>`,
-		TextContent: "Hi {{.name}},\n\n{{.intro}}\n\n{{.link}}\n\nIf you didn't ask for this, you can ignore this email.\n"}, "",
-		map[string]interface{}{"name": user.FirstName, "intro": intro, "link": link, "button": button})
+	return sendNotice(cfg, from, user, notice{subject, intro, link, button, "If you didn't ask for this, you can ignore this email."})
+}
+
+// notice is a short email from LeapMailr to an account holder.
+type notice struct{ subject, body, link, button, footer string }
+
+func sendNotice(cfg smtpConfig, from string, user models.User, n notice) error {
+	r, err := renderEmail(models.Template{Subject: "{{.subject}}",
+		HTMLContent: `<p>Hi {{.name}},</p><p>{{.body}}</p><p><a href="{{.link}}">{{.button}}</a></p><p>{{.footer}}</p>`,
+		TextContent: "Hi {{.name}},\n\n{{.body}}\n\n{{.link}}\n\n{{.footer}}\n"}, "",
+		map[string]interface{}{"subject": n.subject, "name": user.FirstName, "body": n.body, "link": n.link, "button": n.button, "footer": n.footer})
 	if err != nil {
 		return err
 	}

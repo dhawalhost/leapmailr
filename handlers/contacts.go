@@ -217,6 +217,9 @@ func ExportContactsHandler(c *gin.Context) {
 	defer writer.Flush()
 
 	for _, row := range csvData {
+		for i := range row {
+			row[i] = utils.SafeCell(row[i])
+		}
 		if err := writer.Write(row); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to write CSV"})
 			return
