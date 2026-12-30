@@ -120,10 +120,20 @@ func sesSMTPPassword(secret, region string) string {
 
 // Host returns the server that a stored provider sends through, or "".
 func Host(kind, stored string) string {
+	host, _ := Login(kind, stored)
+	return host
+}
+
+// Login returns the server and username of a stored provider. The username is
+// empty if it sends without signing in.
+func Login(kind, stored string) (host, username string) {
 	if s, err := Open(kind, stored); err == nil {
 		if smtp, ok := s.(smtpSender); ok {
-			return smtp.cfg.Host
+			if smtp.cfg.Password != "" {
+				username = smtp.cfg.Username
+			}
+			return smtp.cfg.Host, username
 		}
 	}
-	return ""
+	return "", ""
 }

@@ -98,6 +98,7 @@ func runMigrations() error {
 		&models.Alert{},
 		&models.FormDestination{},
 		&models.Forward{},
+		&models.SenderDomain{},
 		&appliedMigration{},
 	)
 }

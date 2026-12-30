@@ -216,6 +216,15 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)
 			}
 
+			// Domains the account can send from
+			domains := protected.Group("/sender-domains")
+			{
+				domains.GET("", handlers.ListSenderDomainsHandler)
+				domains.POST("", handlers.AddSenderDomainHandler)
+				domains.POST("/:id/check", handlers.CheckSenderDomainHandler)
+				domains.DELETE("/:id", handlers.RemoveSenderDomainHandler)
+			}
+
 			// Providers and forms that stopped delivering
 			alerts := protected.Group("/alerts")
 			{

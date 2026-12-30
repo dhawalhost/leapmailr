@@ -20,6 +20,7 @@ type memoryStore struct {
 	jobs      map[uuid.UUID]models.EmailJob
 	leased    map[uuid.UUID]bool
 	providers map[uuid.UUID][]models.EmailService // by customer
+	refused   map[string]bool                     // by provider kind
 	results   map[uuid.UUID]Result                // by email
 	attempts  []models.EmailAttempt
 }
@@ -52,8 +53,14 @@ func (s *memoryStore) ProviderFailed(uuid.UUID, string) error   { return nil }
 func (s *memoryStore) ProviderWorks(uuid.UUID) error            { return nil }
 func (s *memoryStore) Blocked(string, uuid.UUID) (bool, error)  { return false, nil }
 func (s *memoryStore) Block(string, string, uuid.UUID) error    { return nil }
-func (s *memoryStore) Attempted(Attempt)                        {}
-func (s *memoryStore) Finished(models.EmailLog, Result)         {}
+func (s *memoryStore) Refused(_ string, p models.EmailService, _ uuid.UUID) (string, error) {
+	if s.refused[p.Provider] {
+		return "not verified", nil
+	}
+	return "", nil
+}
+func (s *memoryStore) Attempted(Attempt)                {}
+func (s *memoryStore) Finished(models.EmailLog, Result) {}
 func (s *memoryStore) Record(a models.EmailAttempt) error {
 	return s.with(func() { s.attempts = append(s.attempts, a) })
 }
@@ -95,7 +102,7 @@ func newRig(t *testing.T, o Options) *rig {
 	config.LoadConfig()
 	s := &memoryStore{jobs: map[uuid.UUID]models.EmailJob{}, leased: map[uuid.UUID]bool{}, providers: map[uuid.UUID][]models.EmailService{}, results: map[uuid.UUID]Result{}}
 	r := &rig{memoryStore: s, t: t, senders: map[string]senderFunc{}}
-	o.Store, o.Blocklist, o.Observer = s, s, s
+	o.Store, o.Blocklist, o.Senders, o.Observer = s, s, s, s
 	o.Open = func(kind, _ string) (provider.Sender, error) { return r.senders[kind], nil }
 	r.Queue = New(o)
 	return r
@@ -241,4 +248,22 @@ func TestOneCustomerCannotHoldUpTheOthers(t *testing.T) {
 	}
 	stop()
 	<-done
+}
+
+func TestUnverifiedSendersAreNeverUsed(t *testing.T) {
+	r := newRig(t, Options{})
+	r.senders["main"], r.senders["spare"] = accept, accept
+	c := r.customer("main", "spare")
+	r.refused = map[string]bool{"main": true}
+	j := r.add(c)
+	r.process(j)
+	r.expect("with an unverified main", "main skipped", "spare sent")
+
+	r.refused["spare"] = true
+	j = r.add(c)
+	r.process(j)
+	r.expect("with nothing verified")
+	if got := r.results[j.EmailLogID]; got.Status != models.StatusFailed || got.Reason != "not verified" {
+		t.Fatalf("%+v", got)
+	}
 }

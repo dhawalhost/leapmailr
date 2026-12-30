@@ -65,6 +65,7 @@ type Overview struct {
 	Templates []TemplateCounts `json:"templates"`
 	Setup     struct {
 		Service  bool `json:"service"`
+		Sender   bool `json:"sender"` // a provider may send from its own address
 		Template bool `json:"template"`
 		Sent     bool `json:"sent"`
 		APIKey   bool `json:"api_key"`
@@ -109,6 +110,20 @@ func GetOverview(userID uuid.UUID, days int) (*Overview, error) {
 	} {
 		if err := db.Raw("SELECT EXISTS (?)", db.Model(step.model).Select("1").Where(step.where, userID)).Scan(step.done).Error; err != nil {
 			return nil, err
+		}
+	}
+	var services []models.EmailService
+	if err := db.Where(queryUserID, userID).Order("is_default DESC, created_at").Find(&services).Error; err != nil {
+		return nil, err
+	}
+	for _, p := range services {
+		why, err := NewSenderService().Refused(p.FromEmail, p, userID)
+		if err != nil {
+			return nil, err
+		}
+		if why == "" {
+			o.Setup.Sender = true
+			break
 		}
 	}
 	return o, nil

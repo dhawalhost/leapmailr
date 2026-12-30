@@ -311,6 +311,12 @@ func (s *EmailServiceManager) TestEmailService(serviceID, userID uuid.UUID, req 
 		return &models.TestEmailServiceResponse{Success: false, Error: err.Error()}, nil
 	}
 
+	if why, err := NewSenderService().Refused(service.FromEmail, service, userID); err != nil {
+		return nil, err
+	} else if why != "" {
+		return &models.TestEmailServiceResponse{Success: false, Error: why}, nil
+	}
+
 	emailLog := models.EmailLog{UserID: &userID, ServiceID: &service.ID, FromEmail: service.FromEmail, FromName: service.FromName,
 		ToEmail: req.ToEmail, Subject: "LeapMailr test email", Status: models.StatusSending, MessageID: message.NewID(service.FromEmail), Metadata: "{}"}
 	if err := s.db.Create(&emailLog).Error; err != nil {
@@ -384,6 +390,10 @@ func (s *EmailServiceManager) toResponse(service *models.EmailService) *models.E
 		UpdatedAt:        service.UpdatedAt,
 		FailoverPriority: service.FailoverPriority,
 		MaxPerSecond:     service.MaxPerSecond,
+	}
+	if service.UserID != nil {
+		// A failed lookup only hides the hint. Sending checks again.
+		response.SenderProblem, _ = NewSenderService().Refused(service.FromEmail, *service, *service.UserID)
 	}
 	if service.WebhookToken != "" {
 		kind := "generic"

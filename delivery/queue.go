@@ -38,6 +38,12 @@ type Blocklist interface {
 	Block(address, reason string, userID uuid.UUID) error
 }
 
+// Senders knows which addresses each customer has proved are theirs.
+type Senders interface {
+	// Refused says why a provider can't be used to send from an address, or "".
+	Refused(address string, p models.EmailService, userID uuid.UUID) (string, error)
+}
+
 // Attempt is one try at one provider.
 type Attempt struct {
 	UserID    uuid.UUID
@@ -53,10 +59,12 @@ type Observer interface {
 	Finished(email models.EmailLog, r Result)
 }
 
-// Options configure a Queue. Store, Blocklist, Observer and Open are required.
+// Options configure a Queue. Store, Blocklist, Senders, Observer and Open are
+// required.
 type Options struct {
 	Store     Store
 	Blocklist Blocklist
+	Senders   Senders
 	Observer  Observer
 	Open      func(kind, stored string) (provider.Sender, error)
 	Log       *zap.Logger
@@ -150,6 +158,15 @@ func (q *Queue) process(job models.EmailJob) {
 		q.fail(job, email, "The email service was deleted or turned off.")
 		return
 	}
+	providers, refused, err := q.allowed(job, email, payload, providers)
+	if err != nil {
+		q.note(job, "check senders", err)
+		return
+	}
+	if len(providers) == 0 {
+		q.fail(job, email, refused[0].reason)
+		return
+	}
 	if !q.limiter(providers[0]).Allow() {
 		q.note(job, "postpone", q.Store.Postpone(job, 100*time.Millisecond+time.Duration(rand.IntN(900))*time.Millisecond))
 		return
@@ -158,7 +175,42 @@ func (q *Queue) process(job models.EmailJob) {
 		q.note(job, "start", err)
 		return
 	}
+	for _, r := range refused {
+		q.record(job, r.provider, models.OutcomeSkipped, r.reason, 0)
+	}
 	q.send(job, email, payload, providers)
+}
+
+type refusal struct {
+	provider models.EmailService
+	reason   string
+}
+
+// allowed leaves out providers that would send from an address the customer
+// hasn't proved is theirs. It may have been fine when the email was queued.
+func (q *Queue) allowed(job models.EmailJob, email models.EmailLog, payload Payload, all []models.EmailService) (ok []models.EmailService, refused []refusal, err error) {
+	for _, p := range all {
+		from, _ := senderFor(job, email, payload, p)
+		reason, err := q.Senders.Refused(from, p, job.UserID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if reason == "" {
+			ok = append(ok, p)
+		} else {
+			refused = append(refused, refusal{p, reason})
+		}
+	}
+	return ok, refused, nil
+}
+
+// senderFor returns the sender to use with a provider. Each one is set up for
+// its own, unless the email asks for a certain address.
+func senderFor(job models.EmailJob, email models.EmailLog, payload Payload, p models.EmailService) (from, name string) {
+	if p.ID != job.ServiceID && !payload.FixedFrom {
+		return p.FromEmail, p.FromName
+	}
+	return email.FromEmail, email.FromName
 }
 
 func (q *Queue) limiter(p models.EmailService) *rate.Limiter {
@@ -258,11 +310,7 @@ func (q *Queue) record(job models.EmailJob, p models.EmailService, outcome, reas
 // deliver builds the email for one provider and hands it over. It returns the
 // sender that was used.
 func (q *Queue) deliver(job models.EmailJob, email models.EmailLog, payload Payload, p models.EmailService) (from, name string, err error) {
-	from, name = email.FromEmail, email.FromName
-	if p.ID != job.ServiceID && !payload.FixedFrom {
-		// Each provider is set up for its own sender.
-		from, name = p.FromEmail, p.FromName
-	}
+	from, name = senderFor(job, email, payload, p)
 	replyTo := payload.ReplyTo
 	if replyTo == "" {
 		replyTo = p.ReplyToEmail
