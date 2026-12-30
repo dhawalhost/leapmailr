@@ -28,6 +28,7 @@ const (
 	AlertProvider = "provider" // TargetID is an email service
 	AlertForm     = "form"     // TargetID is a form
 	AlertForward  = "forward"  // TargetID is a form destination
+	AlertSender   = "sender"   // TargetID is a sender domain
 )
 
 // Alert tells a customer that something stopped delivering. Each provider or

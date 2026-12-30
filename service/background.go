@@ -57,6 +57,7 @@ func newQueue() *delivery.Queue {
 		Store:     delivery.NewStore(database.GetDB()),
 		Blocklist: NewSuppressionService(),
 		Observer:  NewAlertService(),
+		Senders:   NewSenderService(),
 		Open:      provider.Open,
 		Log:       zap.L().Named("delivery"),
 		Workers:   workers,
@@ -77,12 +78,14 @@ func (s *SuppressionService) Block(address, reason string, userID uuid.UUID) err
 	return s.AddSuppressionFromWebhook(address, models.SuppressionBounce, map[string]interface{}{"reason": reason}, &userID)
 }
 
-// RunHousekeeping deletes what has expired, once an hour until ctx ends.
+// RunHousekeeping deletes what has expired and looks at sender domains again,
+// once an hour until ctx ends.
 func RunHousekeeping(ctx context.Context) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
 		housekeeping()
+		NewSenderService().recheck(ctx)
 		select {
 		case <-ctx.Done():
 			return

@@ -74,7 +74,7 @@ func TestDeleteAccountLeavesNothingBehind(t *testing.T) {
 	trip(t, &a, "/api/v1/backups/connect", person(unique("drive"), mark+"@gmail.com", true))
 
 	before := find(t, a.id, a.email, mark)
-	for _, table := range []string{"email_logs", "email_jobs", "form_submissions", "alerts", "audit_logs", "template_revisions", "drive_connections", "form_destinations", "forwards"} {
+	for _, table := range []string{"email_logs", "email_jobs", "form_submissions", "alerts", "audit_logs", "template_revisions", "drive_connections", "form_destinations", "forwards", "sender_domains"} {
 		if before[table] == 0 {
 			t.Errorf("the test put nothing in %s", table)
 		}

@@ -284,6 +284,7 @@ type EmailServiceResponse struct {
 	IsDefault        bool              `json:"is_default"`
 	Status           string            `json:"status"`
 	LastError        string            `json:"last_error,omitempty"`
+	SenderProblem    string            `json:"sender_problem,omitempty"` // Why its own sender address can't be used
 	CreatedAt        time.Time         `json:"created_at"`
 	UpdatedAt        time.Time         `json:"updated_at"`
 	FailoverPriority int               `json:"failover_priority"`

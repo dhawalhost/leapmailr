@@ -66,6 +66,22 @@ The API answers `202` with an `email_id`. `GET /api/v1/emails/{id}` returns the 
 
 Useful fields for `/email/send`: `service_id`, `schedule_at`, `attachments`, `reply_to`, `enable_tracking` and `include_unsubscribe`. Use `/email/send-bulk` with `recipients` for up to 1,000 people at a time.
 
+## Sender domains
+
+Customers can only send from domains they have proved are theirs. SendGrid, Amazon SES, Postmark and Resend check this themselves and refuse other senders, so nothing more is needed there.
+
+With any other server, the customer adds a TXT record. It is shown in the dashboard, under Settings, Domains, and looks like this:
+
+```
+_leapmailr.example.com  TXT  leapmailr-verify=<token>
+```
+
+It covers subdomains too. LeapMailr checks the sender when an email is accepted and again before it goes to a provider, and looks at the record once a day. If the record disappears, the customer gets an alert and has five days to put it back.
+
+Nobody can verify a shared domain like `gmail.com`. An address there works only with a provider that signs in to that company's own server as the same address.
+
+Domains are looked up with the server's DNS settings. Set `DNS_SERVER`, for example `1.1.1.1:53`, to use another one.
+
 ## Google
 
 Customers can sign in with Google and save a daily backup of their setup to their own Google Drive. Both stay hidden until you set this up:

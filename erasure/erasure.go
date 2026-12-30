@@ -38,6 +38,7 @@ var steps = []struct{ table, where string }{
 	{"template_revisions", "template_id IN (SELECT id FROM templates WHERE user_id = @user)"},
 	{"templates", "user_id = @user"},
 	{"email_services", "user_id = @user"},
+	{"sender_domains", "user_id = @user"},
 	{"projects", "user_id = @user"},
 
 	// Ways in, and the record of using them
@@ -85,7 +86,7 @@ func Account(db *gorm.DB, userID uuid.UUID, email string) error {
 // Leftovers removes rows that a request or delivery saved just as its account
 // was being deleted.
 func Leftovers(db *gorm.DB) error {
-	for _, table := range []string{"alerts", "contacts", "form_submissions", "email_jobs", "forwards", "form_destinations"} {
+	for _, table := range []string{"alerts", "contacts", "form_submissions", "email_jobs", "forwards", "form_destinations", "sender_domains"} {
 		if err := db.Exec("DELETE FROM " + table + " WHERE user_id NOT IN (SELECT id FROM users)").Error; err != nil {
 			return fmt.Errorf("leftover %s: %w", table, err)
 		}

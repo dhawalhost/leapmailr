@@ -41,6 +41,7 @@ var (
 	good   *mailServer
 	backup *mailServer
 	google *fakeGoogle
+	dns    *fakeDNS
 	seq    int
 )
 
@@ -216,7 +217,7 @@ func TestMain(m *testing.M) {
 	if err := build.Run(); err != nil {
 		panic(err)
 	}
-	good, backup, google = newMailServer(), newMailServer(), newFakeGoogle()
+	good, backup, google, dns = newMailServer(), newMailServer(), newFakeGoogle(), newFakeDNS()
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	appPort := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
@@ -225,7 +226,7 @@ func TestMain(m *testing.M) {
 		"DB_USER="+user, "DB_PASSWORD="+pass, "DB_NAME="+name, "DB_SSLMODE=disable", "BASE_URL="+base,
 		"JWT_SECRET=e2e-secret-e2e-secret-e2e-secret-e2e", "ENCRYPTION_KEY=a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
 		"ALLOW_PRIVATE_SMTP=true", "RETRY_BASE_SECONDS=0.3", "RATE_LIMIT=100000", "TRUSTED_PROXIES=127.0.0.1",
-		"DEFAULT_SENDER_MAIL=system@example.org", "APP_URL=http://app.test",
+		"DEFAULT_SENDER_MAIL=system@example.org", "APP_URL=http://app.test", "DNS_SERVER="+dns.addr,
 		"GOOGLE_CLIENT_ID=test-client", "GOOGLE_CLIENT_SECRET=test-secret", "GOOGLE_TEST_URL="+google.URL,
 		fmt.Sprintf("SYSTEM_SMTP_URL=smtp://u:p@127.0.0.1:%d?tls=off", good.port))
 	db, _ = sql.Open("postgres", dsn(name))
@@ -299,8 +300,19 @@ func (a account) do(t *testing.T, want int, method, path string, body any) M {
 	return must(t, want, method, path, body, "Authorization", a.auth())
 }
 
+// owns marks domains as verified without going through DNS.
+func (a account) owns(t *testing.T, domains ...string) {
+	t.Helper()
+	for _, d := range domains {
+		if _, err := db.Exec("INSERT INTO sender_domains (user_id, domain, token, verified_at, checked_at) VALUES ($1, $2, 'x', now(), now()) ON CONFLICT DO NOTHING", a.id, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (a account) service(t *testing.T, port int, extra M) M {
 	t.Helper()
+	a.owns(t, "example.org", "example.net")
 	b := M{"name": "svc", "provider": "smtp", "from_email": "from@example.org", "from_name": "Shop",
 		"configuration": M{"host": "127.0.0.1", "port": port, "username": "u", "password": "p", "use_tls": false}}
 	for k, v := range extra {
@@ -443,7 +455,7 @@ func TestSendRendersSafelyAndTracks(t *testing.T) {
 	if tot := o["totals"].(M); tot["sent"] != 1.0 || tot["opened"] != 1.0 || tot["clicked"] != 1.0 || len(o["daily"].([]any)) != 1 {
 		t.Fatalf("overview %v", o)
 	}
-	if set := o["setup"].(M); set["service"] != true || set["sent"] != true || set["api_key"] != false {
+	if set := o["setup"].(M); set["service"] != true || set["sender"] != true || set["sent"] != true || set["api_key"] != false {
 		t.Fatalf("setup %v", set)
 	}
 	// Another customer can't see any of it.
