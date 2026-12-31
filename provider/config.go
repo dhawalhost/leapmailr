@@ -44,6 +44,9 @@ func Open(kind, stored string) (Sender, error) {
 
 // New returns a sender for provider settings that aren't stored yet.
 func New(kind string, settings map[string]interface{}) (Sender, error) {
+	if kind == Gmail {
+		return newGmail(settings)
+	}
 	cfg, err := smtpConfig(kind, settings)
 	if err != nil {
 		return nil, err
@@ -132,6 +135,9 @@ func Host(kind, stored string) string {
 // empty if it sends without signing in.
 func Login(kind, stored string) (host, username string) {
 	if s, err := Open(kind, stored); err == nil {
+		if g, ok := s.(gmailSender); ok {
+			return "smtp.gmail.com", g.address
+		}
 		if smtp, ok := s.(smtpSender); ok {
 			if smtp.cfg.Password != "" {
 				username = smtp.cfg.Username

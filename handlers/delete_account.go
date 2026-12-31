@@ -9,7 +9,9 @@ import (
 )
 
 // GoogleConfirmHandler starts confirming a deletion with the linked Google account.
-func GoogleConfirmHandler(c *gin.Context) { startGoogle(c, service.GoogleConfirm) }
+func GoogleConfirmHandler(c *gin.Context) {
+	startGoogle(c, service.GoogleTrip{Purpose: service.GoogleConfirm})
+}
 
 // DeleteAccountHandler deletes the signed-in account and signs out.
 func DeleteAccountHandler(c *gin.Context) {

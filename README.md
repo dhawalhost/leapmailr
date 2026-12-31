@@ -108,6 +108,16 @@ Customers can sign in with Google and save a daily backup of their setup to thei
 3. Create a client of type Web application with the redirect URI `https://your-api.example.com/api/v1/auth/google/callback`.
 4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and check that `BASE_URL` and `APP_URL` are right.
 
+### Gmail with a button
+
+Customers can always add Gmail with an app password. To let them connect it with a button instead:
+
+1. Enable the Gmail API in the same Google Cloud project and add the scope `gmail.send` under Data access. It can send and never read.
+2. Submit the app for verification. Google treats this scope as sensitive, so it asks for a reason and a short video of the feature. It does not need a security assessment.
+3. When it is approved, set `GMAIL_SENDING=true`.
+
+Until then only verified addresses in `ADMIN_EMAILS` see the button. That is enough to try it and to record the video. Google shows them a warning that the app isn't verified.
+
 A backup holds projects, providers, templates, forms, auto-replies and CAPTCHA settings. Provider logins in it are encrypted with `ENCRYPTION_KEY`, so they can only be restored on the same server.
 
 ## Contact forms

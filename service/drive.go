@@ -200,18 +200,15 @@ func (s *DriveService) Disconnect(ctx context.Context, userID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	if err := s.db.Delete(c).Error; err != nil {
+		return err
+	}
 	if enc, err := utils.NewEncryptionService(); err == nil {
 		if refresh, err := enc.Decrypt(c.RefreshToken); err == nil {
-			form := strings.NewReader(url.Values{"token": {refresh}}.Encode())
-			if req, err := http.NewRequestWithContext(ctx, http.MethodPost, googleURL("oauth2.googleapis.com", "/revoke"), form); err == nil {
-				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				if res, err := googleHTTP.Do(req); err == nil {
-					_ = res.Body.Close()
-				}
-			}
+			endGoogle(ctx, s.db, userID, c.Email, refresh)
 		}
 	}
-	return s.db.Delete(c).Error
+	return nil
 }
 
 // Status returns the connection and the backups in the customer's Drive.
