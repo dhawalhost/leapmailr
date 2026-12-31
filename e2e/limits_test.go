@@ -120,7 +120,7 @@ func TestPausedAccountsSendNothing(t *testing.T) {
 	}
 	exec1(t, "UPDATE email_jobs SET run_at = now() - interval '1 minute' WHERE email_log_id = $1", waiting)
 	exec1(t, "UPDATE email_jobs SET run_at = now() - interval '2 days' WHERE email_log_id = $1", old)
-	if e := a.do(t, 403, "POST", "/api/v1/email/send", M{"template_id": tmpl, "service_id": svc["id"], "to_email": to("no")})["error"].(string); !strings.Contains(e, "7 of your last 6") {
+	if e := a.do(t, 403, "POST", "/api/v1/email/send", M{"template_id": tmpl, "service_id": svc["id"], "to_email": to("no")})["error"].(string); !strings.Contains(e, "7 of the last 6") {
 		t.Fatal(e)
 	}
 	must(t, 200, "POST", path, M{"message": "kept"})

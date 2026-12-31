@@ -158,9 +158,9 @@ func (s *LimitService) judge(userID uuid.UUID) {
 	switch {
 	case c.Sent < minSentToJudge:
 	case float64(c.Bounced) > maxBounceRate*float64(c.Sent):
-		reason = fmt.Sprintf("%d of your last %d emails went to addresses that don't work.", c.Bounced, c.Sent)
+		reason = fmt.Sprintf("%d of the last %d emails went to addresses that don't work.", c.Bounced, c.Sent)
 	case c.Complained >= minComplaints && float64(c.Complained) > maxComplaints*float64(c.Sent):
-		reason = fmt.Sprintf("%d people reported your last %d emails as spam.", c.Complained, c.Sent)
+		reason = fmt.Sprintf("%d people reported emails as spam, out of the last %d sent.", c.Complained, c.Sent)
 	}
 	if reason == "" {
 		return
