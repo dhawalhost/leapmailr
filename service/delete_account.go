@@ -61,6 +61,7 @@ func (s *AuthService) DeleteAccount(ctx context.Context, userID uuid.UUID, p Del
 	}
 	// Ends LeapMailr's access at Google. If Google doesn't answer, our copy of
 	// the access is deleted all the same.
+	disconnectAllGmail(ctx, s.db, user.ID)
 	if err := NewDriveService().Disconnect(ctx, user.ID); err != nil && !errors.Is(err, ErrDriveOff) {
 		zap.L().Warn("drive access was not ended before deleting an account", zap.Error(err))
 	}

@@ -24,6 +24,7 @@ var wakeQueue, wakeForwards = func() {}, func() {}
 // NewQueues prepares the queues for emails and form messages. The function it
 // returns works until ctx ends, then finishes what is in progress.
 func NewQueues() (run func(ctx context.Context)) {
+	provider.UseGmail(provider.GmailAPI{Token: googleAccess, Address: func() string { return googleURL("gmail.googleapis.com", "/upload/gmail/v1/users/me/messages/send") }})
 	emails, forwards := newQueue(), newForwardQueue()
 	return func(ctx context.Context) {
 		var wg sync.WaitGroup

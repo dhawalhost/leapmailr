@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/dhawalhost/leapmailr/database"
@@ -203,6 +204,9 @@ func (s *SenderService) Refused(address string, p models.EmailService, userID uu
 		return "The sender address " + address + " is not valid.", nil
 	}
 	host, username := provider.Login(p.Provider, p.Configuration)
+	if p.Provider == provider.Gmail && clean == strings.ToLower(username) {
+		return "", nil // Google confirmed it when it was connected
+	}
 	if servers := sender.Mailbox(domain); servers != nil {
 		if sender.SignedIn(clean, servers, host, username) {
 			return "", nil
