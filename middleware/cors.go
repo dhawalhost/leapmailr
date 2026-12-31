@@ -44,6 +44,9 @@ func CorsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 	}
 }
 
+// inboundPath receives emails that people send back.
+const inboundPath = "/api/v1/inbound"
+
 func isPublicForm(path string) bool {
 	return strings.HasPrefix(path, "/api/v1/f/") || path == "/api/v1/email/send-form"
 }

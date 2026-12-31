@@ -20,7 +20,25 @@ type FormSubmission struct {
 	Problem    string          `json:"problem"`                   // why no copy could be queued
 	ReadAt     *time.Time      `json:"read_at"`
 	SpamAt     *time.Time      `json:"spam_at"`
+	RepliedAt  *time.Time      `json:"replied_at"`  // when the owner last answered
+	AnsweredAt *time.Time      `json:"answered_at"` // when the visitor last wrote back
 	CreatedAt  time.Time       `json:"created_at" gorm:"index:idx_submissions_user,priority:2,sort:desc"`
+}
+
+// SubmissionReply is one email in the conversation that follows a submission.
+type SubmissionReply struct {
+	ID           uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID       uuid.UUID  `json:"-" gorm:"type:uuid;not null;index"`
+	SubmissionID uuid.UUID  `json:"-" gorm:"type:uuid;not null;uniqueIndex:idx_reply_message,priority:1"`
+	FromVisitor  bool       `json:"from_visitor" gorm:"not null"`
+	Email        string     `json:"email"` // who wrote it, or who it went to
+	Body         string     `json:"body" gorm:"not null"`
+	Attachments  int        `json:"attachments" gorm:"not null;default:0"` // files that were not kept
+	EmailLogID   *uuid.UUID `json:"email_id" gorm:"type:uuid"`
+	MessageID    string     `json:"-" gorm:"not null;uniqueIndex:idx_reply_message,priority:2"`
+	CreatedAt    time.Time  `json:"created_at"`
+
+	Submission *FormSubmission `json:"-" gorm:"constraint:OnDelete:CASCADE"`
 }
 
 // Kinds of alert.

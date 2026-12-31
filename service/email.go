@@ -73,6 +73,7 @@ type draft struct {
 	fromEmail, fromName string
 	replyTo             string
 	attachments         []models.EmailAttachment
+	references          []string
 	tracking            bool
 	unsubscribe         bool
 	runAt               *time.Time
@@ -154,7 +155,7 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 		}
 		payload, err := delivery.Payload{HTML: html, Text: r.Text,
 			ReplyTo:        firstNonEmpty(d.replyTo, d.template.ReplyToEmail),
-			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments,
+			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments, References: d.references,
 			FixedFrom: d.fromEmail != "" || d.template.FromEmail != ""}.Seal()
 		if err != nil {
 			return err

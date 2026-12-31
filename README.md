@@ -147,6 +147,19 @@ Answer with any 2xx status within 10 seconds. A message can arrive twice if your
 
 To check that a request is from LeapMailr, compute HMAC-SHA256 over `X-Webhook-Timestamp`, a dot and the raw body, using the signing secret shown when you added the address. Compare it with `X-Webhook-Signature`, which is `sha256=` and the result in hex. Go programs can use `VerifySignature` from `gokit/webhook`.
 
+### Reply from the inbox
+
+Answer a form message in the dashboard and the visitor gets a normal email from your provider. Their answer goes to the address of the form.
+
+To show answers in the same conversation, the server has to receive email. Any mail server can hand it over by posting the raw email to `/api/v1/inbound`. With a domain on Cloudflare it is free:
+
+1. Pick a subdomain that gets no other mail, such as `in.example.com`. Add it in Cloudflare under Email Routing, Settings, Subdomains, and turn on subaddressing there.
+2. Make up a long secret. Set `INBOUND_SECRET` to it and `INBOUND_DOMAIN` to the subdomain on the LeapMailr server.
+3. In `deployment/cloudflare-inbound`, set `LEAPMAILR_URL`, run `npx wrangler deploy`, and give the worker the same secret with `npx wrangler secret put INBOUND_SECRET`.
+4. In Email Routing, add a rule for `reply@in.example.com` that sends to the worker.
+
+Each conversation has its own signed address, so nobody can write into someone else's. Out-of-office answers are ignored, and files are not kept.
+
 ## Delivery events
 
 Each email service has its own webhook URL, returned as `webhook_url`. Paste it into SendGrid or Mailgun to record deliveries, bounces and complaints. Treat it like a password. For other providers, post `{"email", "event", "message_id"}` to the generic URL.

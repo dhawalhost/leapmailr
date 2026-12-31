@@ -1,0 +1,8 @@
+name = "leapmailr-inbound"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+LEAPMAILR_URL = "https://your-api.example.com"
+
+# Set the secret with: npx wrangler secret put INBOUND_SECRET

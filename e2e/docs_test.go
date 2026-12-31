@@ -57,6 +57,7 @@ func TestDocumentedExamplesWork(t *testing.T) {
 	a.wait(t, email, "sent")
 	exec1(t, "UPDATE email_logs SET error_message='x' WHERE id=$1", email)
 	a.do(t, 201, "POST", "/api/v1/suppressions", M{"email": "leo@example.com", "reason": "unsubscribe"})
+	a.do(t, 202, "POST", "/api/v1/submissions/"+a.inbox(t, "")[0].(M)["id"].(string)+"/replies", M{"body": "Hello"})
 	batch := a.do(t, 202, "POST", "/api/v1/email/send-bulk", M{"template_id": template, "recipients": []M{{"email": "x@example.com"}}})["data"].(M)["batch_id"].(string)
 	contact := a.do(t, 201, "POST", "/api/v1/contacts", M{"email": "first@example.com", "name": "Asha", "tags": []string{"vip"}})["id"].(string)
 	blocked := a.do(t, 201, "POST", "/api/v1/suppressions", M{"email": "old@example.com", "reason": "manual"})["id"].(string)
@@ -64,7 +65,7 @@ func TestDocumentedExamplesWork(t *testing.T) {
 		"3c7a…", a.inbox(t, "")[0].(M)["id"].(string))
 
 	run := func(method, path string, op operation) {
-		id := map[string]string{"Emails": email, "Templates": template, "Contacts": contact, "Blocked addresses": blocked}[op.Tags[0]]
+		id := map[string]string{"Emails": email, "Templates": template, "Contacts": contact, "Messages": a.inbox(t, "")[0].(M)["id"].(string), "Blocked addresses": blocked}[op.Tags[0]]
 		url := "/api/v1" + strings.NewReplacer("{id}", id, "{key}", strings.TrimPrefix(formPath(t, form), "/api/v1/f/")).Replace(path)
 		if op.OperationID == "cancelEmail" {
 			later := a.send(t, M{"template_id": template, "to_email": "later@example.com", "schedule_at": "2099-01-01T00:00:00Z"})

@@ -14,6 +14,7 @@ type Payload struct {
 	ReplyTo        string                   `json:"reply_to,omitempty"`
 	UnsubscribeURL string                   `json:"unsubscribe_url,omitempty"`
 	Attachments    []models.EmailAttachment `json:"attachments,omitempty"`
+	References     []string                 `json:"references,omitempty"`
 	FixedFrom      bool                     `json:"fixed_from,omitempty"` // the request or template set the sender
 }
 

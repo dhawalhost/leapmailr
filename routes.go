@@ -86,6 +86,9 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 		// Delivery events; the secret token identifies the email service
 		api.POST("/webhooks/:provider/:token", handlers.WebhookHandler)
 
+		// Emails that people send back, handed over by the mail server
+		api.POST("/inbound", handlers.InboundHandler)
+
 		// Protected routes (require authentication)
 		protected := api.Group("/", handlers.AuthMiddleware())
 		{
@@ -215,6 +218,8 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.GET("/export", handlers.ExportSubmissionsHandler)
 				submissions.PATCH("", handlers.ChangeSubmissionsHandler)
 				submissions.POST("/:id/send", handlers.ResendSubmissionHandler)
+				submissions.GET("/:id/replies", handlers.ListRepliesHandler)
+				submissions.POST("/:id/replies", handlers.ReplyHandler)
 				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)
 			}
 
