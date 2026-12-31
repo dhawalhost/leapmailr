@@ -25,6 +25,38 @@ type FormSubmission struct {
 	CreatedAt  time.Time       `json:"created_at" gorm:"index:idx_submissions_user,priority:2,sort:desc"`
 }
 
+// What is known about a file that came with a submission.
+const (
+	FileWaiting   = "waiting"   // for the virus scanner
+	FileClean     = "clean"     // the scanner found nothing
+	FileUnchecked = "unchecked" // this server has no scanner
+	FileBlocked   = "blocked"   // it had a virus and was deleted
+)
+
+// SubmissionFile is a file that a visitor sent through a form.
+type SubmissionFile struct {
+	ID           uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID       uuid.UUID `json:"-" gorm:"type:uuid;not null;index"`
+	SubmissionID uuid.UUID `json:"-" gorm:"type:uuid;not null;index"`
+	Field        string    `json:"field"`
+	Name         string    `json:"name" gorm:"not null"`
+	Type         string    `json:"type"`
+	Size         int       `json:"size" gorm:"not null"`
+	Status       string    `json:"status" gorm:"not null;index"`
+	Virus        string    `json:"virus,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+
+	Submission *FormSubmission `json:"-" gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// FileContent is kept apart, so a list of files never loads what is in them.
+type FileContent struct {
+	FileID uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Data   []byte    `gorm:"not null"`
+
+	File *SubmissionFile `gorm:"constraint:OnDelete:CASCADE"`
+}
+
 // SubmissionReply is one email in the conversation that follows a submission.
 type SubmissionReply struct {
 	ID           uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
