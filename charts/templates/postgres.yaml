@@ -165,7 +165,7 @@ spec:
   args:
     - |
       file=/backups/leapmailr-$(date -u +%Y%m%d-%H%M%S).dump
-      pg_dump -Fc -f "$file.part"
+      pg_dump -Fc --exclude-table-data=file_contents -f "$file.part"
       pg_restore --list "$file.part" >/dev/null
       mv "$file.part" "$file"
       rm -f /backups/*.part

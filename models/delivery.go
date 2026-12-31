@@ -79,6 +79,7 @@ type Form struct {
 	CaptchaConfigID *uuid.UUID     `json:"captcha_config_id,omitempty" gorm:"type:uuid"`
 	AllowedDomains  pq.StringArray `json:"allowed_domains" gorm:"type:text[]"`
 	CollectContacts bool           `json:"collect_contacts"`
+	AcceptFiles     bool           `json:"accept_files" gorm:"not null;default:false"`
 	IsActive        bool           `json:"is_active"`
 	SubmissionCount int64          `json:"submission_count" gorm:"not null;default:0"`
 	KeepDays        *int           `json:"keep_days" gorm:"not null;default:365"` // 0 keeps submissions until they are deleted
@@ -98,6 +99,7 @@ type FormRequest struct {
 	CaptchaConfigID *uuid.UUID `json:"captcha_config_id"`
 	AllowedDomains  []string   `json:"allowed_domains" binding:"max=50,dive,max=253"`
 	CollectContacts bool       `json:"collect_contacts"`
+	AcceptFiles     bool       `json:"accept_files"`
 	IsActive        *bool      `json:"is_active"`
 	KeepDays        *int       `json:"keep_days" binding:"omitempty,min=0,max=3650"`
 }

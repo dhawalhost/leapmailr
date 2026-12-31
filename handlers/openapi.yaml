@@ -119,7 +119,7 @@ paths:
       tags: [Forms]
       operationId: submitForm
       summary: Send a form message
-      description: Needs no API key. Accepts JSON or an ordinary HTML form. Every field is saved, up to 50 of them. Put the visitor's address in email, so that replies reach them.
+      description: Needs no API key. Accepts JSON or an ordinary HTML form. Every field is saved, up to 50 of them. Put the visitor's address in email, so that replies reach them. If the form accepts files, send multipart/form-data with up to 5 files and 10 MB together.
       security: []
       parameters:
         - {name: key, in: path, required: true, schema: {type: string}, description: "The form key."}
@@ -171,7 +171,7 @@ paths:
           description: Newest first.
           content:
             application/json:
-              example: {total: 1, submissions: [{id: 3c7a…, form_id: c41d…, name: Asha, email: asha@example.com, fields: {message: "Do you ship to Goa?"}, read_at: null, created_at: "2026-12-30T12:00:00Z"}]}
+              example: {total: 1, submissions: [{id: 3c7a…, form_id: c41d…, name: Asha, email: asha@example.com, fields: {message: "Do you ship to Goa?"}, files: [{id: 77b0…, name: sketch.pdf, size: 48213, status: clean}], read_at: null, created_at: "2026-12-30T12:00:00Z"}]}
     patch:
       tags: [Messages]
       operationId: changeMessages
@@ -190,6 +190,19 @@ paths:
       responses:
         "204": {description: "Done."}
         "400": {$ref: "#/components/responses/Invalid"}
+  /submissions/{id}/files/{file}:
+    get:
+      tags: [Messages]
+      operationId: downloadFile
+      summary: Download a file
+      description: Files are listed with their message. A file that is still waiting for the virus check, or didn't pass it, can't be downloaded.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - {name: file, in: path, required: true, schema: {type: string}, description: The file's ID.}
+      responses:
+        "200": {description: The file.}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
   /submissions/{id}/replies:
     get:
       tags: [Messages]

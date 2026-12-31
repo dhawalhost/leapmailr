@@ -28,6 +28,7 @@ Form messages for other apps take a second, smaller path: `service` saves the me
 | `message` | Turn a template and its values into a finished email | Everything else |
 | `erasure` | Delete everything that belongs to an account | Everything else |
 | `inbound` | Read an email someone sent back: the words, without the quote | Accounts, the database |
+| `files` | Decide which files a form accepts, and ask the virus scanner | Accounts, the database |
 | `sender` | Say which addresses a domain or a login proves, and read DNS | Accounts, the queue |
 | `netguard` | Keep customer-chosen addresses away from our own network | Everything else |
 | `models` | The tables | Everything else |

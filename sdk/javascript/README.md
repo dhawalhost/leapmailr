@@ -59,6 +59,8 @@ form.addEventListener('submit', async (event) => {
 });
 ```
 
+If the form accepts files, file fields are sent too.
+
 ## Read and cancel
 
 These need a key with full access.
