@@ -155,6 +155,8 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				templates.GET("/defaults", handlers.GetDefaultTemplatesHandler)     // Get default templates
 				templates.GET("/categories", handlers.GetTemplateCategoriesHandler) // Get categories
 				templates.POST("", handlers.CreateTemplateHandler)
+				templates.POST("/preview", handlers.PreviewTemplateHandler)
+				templates.POST("/send-test", handlers.SendTestTemplateHandler)
 				templates.GET("", handlers.ListTemplatesHandler)
 				templates.GET("/:id", handlers.GetTemplateHandler)
 				templates.PUT("/:id", handlers.UpdateTemplateHandler)

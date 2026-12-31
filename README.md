@@ -12,7 +12,7 @@ It is open source and self-hosted, and it uses the provider accounts you already
 - **A durable queue.** Emails are stored in Postgres before the API answers, so a restart doesn't lose them. Temporary failures are retried up to 5 times over about 5 hours.
 - **Honest statuses.** `sent` means a provider accepted the message. If the connection drops at the last moment, the status is `unconfirmed` and nothing is sent twice.
 - **Safe retries.** Repeat a call with the same `Idempotency-Key` and only one email goes out.
-- **Templates** with `{{variables}}`, HTML escaping and version history.
+- **Templates** made from blocks in a visual editor or written as HTML, with `{{variables}}`, lists, previews, test emails and version history.
 - **Scheduled and bulk sending**, with per-provider rate limits and one-click unsubscribe headers.
 - **Forms.** Receive contact form submissions from a static site, with CAPTCHA, a domain list and spam limits. Each one is saved in an inbox before it is emailed, so a provider outage never loses it. Messages can also go to Slack, Discord or any web address.
 - **Alerts** by email and in the dashboard when a provider or form stops delivering.

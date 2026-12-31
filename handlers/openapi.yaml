@@ -519,6 +519,9 @@ components:
         html_content: {type: string, description: "At least one of html_content and text_content is needed."}
         text_content: {type: string}
         description: {type: string}
+        variables: {type: string, description: "The names the template needs, as a JSON list in a string. For your own use."}
+        design: {type: object, description: "The blocks of the dashboard's visual editor."}
+        sample_data: {type: object, description: "Values the dashboard uses for previews."}
         project_id: {type: string}
         from_email: {type: string}
         from_name: {type: string}
@@ -528,6 +531,9 @@ components:
       properties:
         name: {type: string}
         subject: {type: string}
+        variables: {type: string, description: "The names the template needs, as a JSON list in a string. For your own use."}
+        design: {type: object, description: "The blocks of the dashboard's visual editor. Changing html_content without it turns the template into an HTML template."}
+        sample_data: {type: object, description: "Values the dashboard uses for previews."}
         html_content: {type: string}
         text_content: {type: string}
         description: {type: string}
