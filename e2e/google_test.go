@@ -27,6 +27,9 @@ type fakeGoogle struct {
 	challenge string // from the last trip
 	scope     string
 	revoked   bool
+	ended     int      // times access was ended
+	mail      []string // sent with the Gmail API
+	gmail     int      // status to answer with, 0 for success
 	files     map[string]*driveFile
 	order     []string
 }
@@ -67,6 +70,7 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/revoke" {
+		g.ended++
 		answer(200, M{})
 		return
 	}
@@ -76,6 +80,16 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/v1/userinfo" {
 		answer(200, g.person)
+		return
+	}
+	if r.URL.Path == "/upload/gmail/v1/users/me/messages/send" {
+		raw, _ := io.ReadAll(r.Body)
+		if g.gmail != 0 {
+			answer(g.gmail, M{"error": M{"message": "no luck", "errors": []M{{"reason": "x"}}}})
+			return
+		}
+		g.mail = append(g.mail, string(raw))
+		answer(200, M{"id": "1"})
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/drive/v3/files/")

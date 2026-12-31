@@ -43,7 +43,7 @@ func AuthOptionsHandler(c *gin.Context) {
 
 // GoogleSignInHandler sends the browser to Google's sign-in page.
 func GoogleSignInHandler(c *gin.Context) {
-	address, cookie, err := service.StartGoogle(service.GoogleSignIn, uuid.Nil)
+	address, cookie, err := service.StartGoogle(service.GoogleTrip{Purpose: service.GoogleSignIn})
 	if err != nil {
 		zap.S().Errorf("google sign-in: %v", err)
 		dashboard(c, "/login/google?error=off")
@@ -55,8 +55,9 @@ func GoogleSignInHandler(c *gin.Context) {
 }
 
 // startGoogle answers with the address of Google's page for the dashboard to open.
-func startGoogle(c *gin.Context, purpose string) {
-	address, cookie, err := service.StartGoogle(purpose, currentUser(c).ID)
+func startGoogle(c *gin.Context, trip service.GoogleTrip) {
+	trip.UserID = currentUser(c).ID
+	address, cookie, err := service.StartGoogle(trip)
 	if errors.Is(err, service.ErrGoogleOff) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "This server isn't set up to use Google. Ask its administrator to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET."})
 		return
@@ -70,10 +71,36 @@ func startGoogle(c *gin.Context, purpose string) {
 }
 
 // GoogleLinkHandler starts linking a Google account to the signed-in account.
-func GoogleLinkHandler(c *gin.Context) { startGoogle(c, service.GoogleLink) }
+func GoogleLinkHandler(c *gin.Context) {
+	startGoogle(c, service.GoogleTrip{Purpose: service.GoogleLink})
+}
 
 // DriveConnectHandler starts connecting the customer's Google Drive.
-func DriveConnectHandler(c *gin.Context) { startGoogle(c, service.GoogleDrive) }
+func DriveConnectHandler(c *gin.Context) {
+	startGoogle(c, service.GoogleTrip{Purpose: service.GoogleDrive})
+}
+
+// GmailConnectHandler starts connecting a Gmail account to send from.
+func GmailConnectHandler(c *gin.Context) {
+	if !service.GmailEnabled(currentUser(c)) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "This server can't connect Gmail this way. Add it with an app password instead."})
+		return
+	}
+	var req struct {
+		ProjectID *uuid.UUID `json:"project_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.ProjectID != nil {
+		if _, err := service.GetProjectByID(*req.ProjectID, currentUser(c).ID); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
+	startGoogle(c, service.GoogleTrip{Purpose: service.GoogleGmail, Project: req.ProjectID})
+}
 
 // GoogleUnlinkHandler stops signing in with Google.
 func GoogleUnlinkHandler(c *gin.Context) {
@@ -86,7 +113,7 @@ func GoogleUnlinkHandler(c *gin.Context) {
 
 // GoogleStatusHandler reports whether a Google account is linked.
 func GoogleStatusHandler(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"enabled": service.GoogleEnabled(), "linked": currentUser(c).GoogleSub != nil})
+	c.JSON(http.StatusOK, gin.H{"enabled": service.GoogleEnabled(), "linked": currentUser(c).GoogleSub != nil, "gmail": service.GmailEnabled(currentUser(c))})
 }
 
 // googleProblem turns an error into a short code that the dashboard explains.
@@ -114,7 +141,7 @@ func GoogleCallbackHandler(c *gin.Context) {
 	trip, err := service.ReadTrip(cookie, c.Query("state"))
 	page := "/login/google"
 	if trip != nil {
-		page = map[string]string{service.GoogleSignIn: page, service.GoogleLink: "/dashboard/settings/security", service.GoogleConfirm: "/dashboard/settings/security", service.GoogleDrive: "/dashboard/settings/backups"}[trip.Purpose]
+		page = map[string]string{service.GoogleSignIn: page, service.GoogleLink: "/dashboard/settings/security", service.GoogleConfirm: "/dashboard/settings/security", service.GoogleDrive: "/dashboard/settings/backups", service.GoogleGmail: "/dashboard/services"}[trip.Purpose]
 	}
 	if err != nil {
 		dashboard(c, page+"?error=expired")
@@ -134,6 +161,8 @@ func GoogleCallbackHandler(c *gin.Context) {
 		}
 	case service.GoogleLink:
 		err = service.NewAuthService().LinkGoogle(c.Request.Context(), trip, c.Query("code"))
+	case service.GoogleGmail:
+		err = service.NewEmailServiceManager().ConnectGmail(c.Request.Context(), trip, c.Query("code"))
 	case service.GoogleDrive:
 		err = service.NewDriveService().Connect(c.Request.Context(), trip, c.Query("code"))
 	default:
