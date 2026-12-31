@@ -152,3 +152,22 @@ func AppPasswordSMTPFields(emailPlaceholder, providerName string) []SMTPProvider
 		PasswordField("App Password", "Use an App Password for security"),
 	}
 }
+
+// zohoFields asks which of Zoho's servers an account is on. Each data center
+// and plan has its own, and the others refuse the login. Canada is on
+// zohocloud.ca. The zoho.ca servers belong to someone else.
+func zohoFields() []SMTPProviderField {
+	return []SMTPProviderField{
+		FromEmailField("you@yourdomain.com", ""),
+		{Key: "region", Label: "Zoho region", Type: "select", Required: true, Description: "Look at the address when you read your mail, such as mail.zoho.in.",
+			Options: []SMTPFieldOption{
+				{"zohocloud.ca", "Canada (zohocloud.ca)"}, {"zoho.com.au", "Australia (zoho.com.au)"}, {"zoho.com.cn", "China (zoho.com.cn)"}, {"zoho.eu", "Europe (zoho.eu)"},
+				{"zoho.in", "India (zoho.in)"}, {"zoho.jp", "Japan (zoho.jp)"}, {"zoho.sa", "Saudi Arabia (zoho.sa)"}, {"zoho.ae", "United Arab Emirates (zoho.ae)"},
+				{"zoho.uk", "United Kingdom (zoho.uk)"}, {"zoho.com", "United States and others (zoho.com)"},
+			}},
+		{Key: "plan", Label: "Zoho plan", Type: "select", Required: true, Description: "Some free accounts can't be used by other apps.",
+			Options: []SMTPFieldOption{{"smtppro", "Paid, with your own domain"}, {"smtp", "Free or personal"}}},
+		EmailUsernameField("Zoho email address", "you@yourdomain.com", "The full address you sign in with"),
+		PasswordField("Password", "Use an app password if two-factor sign-in is on"),
+	}
+}
