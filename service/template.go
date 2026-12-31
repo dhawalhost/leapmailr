@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -170,20 +171,27 @@ func (s *TemplateService) applyTemplateUpdates(template *models.Template, req mo
 	return contentChanged
 }
 
-// DeleteTemplate deletes a template
+// DeleteTemplate deletes a template. Emails that were sent with it stay in the
+// history.
 func (s *TemplateService) DeleteTemplate(templateID, userID uuid.UUID) error {
-	result := s.db.Where("id = ? AND (user_id = ? OR organization_id IN (SELECT organization_id FROM user_organizations WHERE user_id = ?))",
-		templateID, userID, userID).Delete(&models.Template{})
-
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete template: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return missing("template")
-	}
-
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var t models.Template
+		err := tx.Select("id").Where("id = ? AND "+ownedByUser, templateID, userID, userID).Take(&t).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return missing("template")
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&models.EmailLog{}).Where("template_id = ?", templateID).UpdateColumn("template_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Template{}).Where("auto_reply_template_id = ?", templateID).
+			Updates(map[string]any{"auto_reply_template_id": nil, "auto_reply_enabled": false}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&t).Error
+	})
 }
 
 // ListTemplates retrieves all templates for a user

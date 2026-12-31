@@ -106,10 +106,13 @@ type EmailLog struct {
 	Attempts     []EmailAttempt `json:"attempts,omitempty" gorm:"foreignKey:EmailLogID"`
 }
 
-// EmailRequest represents a request to send an email
+// EmailRequest represents a request to send an email. Its content is a template,
+// or a subject with html, text or both.
 type EmailRequest struct {
 	ServiceID          *uuid.UUID             `json:"service_id,omitempty"`
-	TemplateID         uuid.UUID              `json:"template_id" binding:"required"`
+	TemplateID         uuid.UUID              `json:"template_id"`
+	HTML               string                 `json:"html,omitempty" binding:"omitempty,max=1048576"`
+	Text               string                 `json:"text,omitempty" binding:"omitempty,max=524288"`
 	ToEmail            string                 `json:"to_email" binding:"required,email,max=255"`
 	ToName             string                 `json:"to_name,omitempty" binding:"omitempty,max=255"`
 	FromEmail          string                 `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
