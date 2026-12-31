@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,31 +38,35 @@ type EmailService struct {
 
 // Template represents an email template
 type Template struct {
-	ID                  uuid.UUID  `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
-	UserID              *uuid.UUID `json:"user_id,omitempty" gorm:"type:uuid"`
-	OrganizationID      *uuid.UUID `json:"organization_id,omitempty" gorm:"type:uuid"`
-	ProjectID           *uuid.UUID `json:"project_id,omitempty" gorm:"type:uuid;index"`
-	Name                string     `json:"name" gorm:"not null"`
-	Description         string     `json:"description"`
-	Subject             string     `json:"subject"`
-	HTMLContent         string     `json:"html_content" gorm:"type:text"`
-	TextContent         string     `json:"text_content" gorm:"type:text"`
-	Variables           string     `json:"variables" gorm:"type:jsonb"`            // JSON array of variable names
-	Category            string     `json:"category" gorm:"default:'custom'"`       // contact_form, newsletter, transactional, notification, custom, auto_reply
-	IsDefault           bool       `json:"is_default" gorm:"default:false"`        // System default template
-	IsPublic            bool       `json:"is_public" gorm:"default:false"`         // Available to all users
-	ClonedFrom          *uuid.UUID `json:"cloned_from,omitempty" gorm:"type:uuid"` // ID of original template if cloned
-	Version             int        `json:"version" gorm:"default:1"`
-	IsActive            bool       `json:"is_active" gorm:"default:true"`
-	UsageCount          int64      `json:"usage_count" gorm:"default:0"`                      // Track how many times template is used
-	PreviewImage        string     `json:"preview_image,omitempty"`                           // URL to template preview image
-	FromEmail           string     `json:"from_email,omitempty"`                              // Override service from_email if set
-	FromName            string     `json:"from_name,omitempty"`                               // Override service from_name if set
-	ReplyToEmail        string     `json:"reply_to_email,omitempty"`                          // Override service reply_to_email if set
-	AutoReplyEnabled    bool       `json:"auto_reply_enabled" gorm:"default:false"`           // Enable auto-reply for this template
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty" gorm:"type:uuid"` // Template to use for auto-reply
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	ID             uuid.UUID  `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
+	UserID         *uuid.UUID `json:"user_id,omitempty" gorm:"type:uuid"`
+	OrganizationID *uuid.UUID `json:"organization_id,omitempty" gorm:"type:uuid"`
+	ProjectID      *uuid.UUID `json:"project_id,omitempty" gorm:"type:uuid;index"`
+	Name           string     `json:"name" gorm:"not null"`
+	Description    string     `json:"description"`
+	Subject        string     `json:"subject"`
+	HTMLContent    string     `json:"html_content" gorm:"type:text"`
+	TextContent    string     `json:"text_content" gorm:"type:text"`
+	Variables      string     `json:"variables" gorm:"type:jsonb"` // JSON array of variable names
+	// Design holds the blocks of the visual editor, which writes the HTML and the
+	// text from them. It is empty for templates written as HTML.
+	Design              json.RawMessage `json:"design,omitempty" gorm:"type:jsonb"`
+	SampleData          json.RawMessage `json:"sample_data,omitempty" gorm:"type:jsonb"` // values for the preview
+	Category            string          `json:"category" gorm:"default:'custom'"`        // contact_form, newsletter, transactional, notification, custom, auto_reply
+	IsDefault           bool            `json:"is_default" gorm:"default:false"`         // System default template
+	IsPublic            bool            `json:"is_public" gorm:"default:false"`          // Available to all users
+	ClonedFrom          *uuid.UUID      `json:"cloned_from,omitempty" gorm:"type:uuid"`  // ID of original template if cloned
+	Version             int             `json:"version" gorm:"default:1"`
+	IsActive            bool            `json:"is_active" gorm:"default:true"`
+	UsageCount          int64           `json:"usage_count" gorm:"default:0"`                      // Track how many times template is used
+	PreviewImage        string          `json:"preview_image,omitempty"`                           // URL to template preview image
+	FromEmail           string          `json:"from_email,omitempty"`                              // Override service from_email if set
+	FromName            string          `json:"from_name,omitempty"`                               // Override service from_name if set
+	ReplyToEmail        string          `json:"reply_to_email,omitempty"`                          // Override service reply_to_email if set
+	AutoReplyEnabled    bool            `json:"auto_reply_enabled" gorm:"default:false"`           // Enable auto-reply for this template
+	AutoReplyTemplateID *uuid.UUID      `json:"auto_reply_template_id,omitempty" gorm:"type:uuid"` // Template to use for auto-reply
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
 
 	// Relationships
 	User              *User         `json:"user,omitempty" gorm:"foreignKey:UserID"`
@@ -185,34 +190,38 @@ type WebhookEvent struct {
 
 // CreateTemplateRequest represents a request to create a template
 type CreateTemplateRequest struct {
-	ProjectID           *uuid.UUID `json:"project_id,omitempty"`
-	Name                string     `json:"name" binding:"required,max=255"`
-	Description         string     `json:"description,omitempty" binding:"omitempty,max=1000"`
-	Subject             string     `json:"subject" binding:"required,max=500"`
-	HTMLContent         string     `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
-	TextContent         string     `json:"text_content,omitempty" binding:"omitempty,max=524288"`  // 512KB max
-	Variables           string     `json:"variables,omitempty" binding:"omitempty,max=10000"`      // JSON array of variable names
-	FromEmail           string     `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
-	FromName            string     `json:"from_name,omitempty" binding:"omitempty,max=255"`
-	ReplyToEmail        string     `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
-	AutoReplyEnabled    bool       `json:"auto_reply_enabled,omitempty"`
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty"`
+	ProjectID           *uuid.UUID      `json:"project_id,omitempty"`
+	Name                string          `json:"name" binding:"required,max=255"`
+	Description         string          `json:"description,omitempty" binding:"omitempty,max=1000"`
+	Subject             string          `json:"subject" binding:"required,max=500"`
+	HTMLContent         string          `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
+	TextContent         string          `json:"text_content,omitempty" binding:"omitempty,max=524288"`  // 512KB max
+	Variables           string          `json:"variables,omitempty" binding:"omitempty,max=10000"`      // JSON array of variable names
+	Design              json.RawMessage `json:"design,omitempty" binding:"max=524288"`
+	SampleData          json.RawMessage `json:"sample_data,omitempty" binding:"max=65536"`
+	FromEmail           string          `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
+	FromName            string          `json:"from_name,omitempty" binding:"omitempty,max=255"`
+	ReplyToEmail        string          `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
+	AutoReplyEnabled    bool            `json:"auto_reply_enabled,omitempty"`
+	AutoReplyTemplateID *uuid.UUID      `json:"auto_reply_template_id,omitempty"`
 }
 
 // UpdateTemplateRequest represents a request to update a template
 type UpdateTemplateRequest struct {
-	Name                string     `json:"name,omitempty" binding:"omitempty,max=255"`
-	Description         string     `json:"description,omitempty" binding:"omitempty,max=1000"`
-	Subject             string     `json:"subject,omitempty" binding:"omitempty,max=500"`
-	HTMLContent         string     `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
-	TextContent         string     `json:"text_content,omitempty" binding:"omitempty,max=524288"`  // 512KB max
-	Variables           string     `json:"variables,omitempty" binding:"omitempty,max=10000"`
-	IsActive            *bool      `json:"is_active,omitempty"`
-	FromEmail           string     `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
-	FromName            string     `json:"from_name,omitempty" binding:"omitempty,max=255"`
-	ReplyToEmail        string     `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
-	AutoReplyEnabled    *bool      `json:"auto_reply_enabled,omitempty"`
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty"`
+	Name                string          `json:"name,omitempty" binding:"omitempty,max=255"`
+	Description         string          `json:"description,omitempty" binding:"omitempty,max=1000"`
+	Subject             string          `json:"subject,omitempty" binding:"omitempty,max=500"`
+	HTMLContent         *string         `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
+	TextContent         *string         `json:"text_content,omitempty" binding:"omitempty,max=524288"`  // 512KB max
+	Variables           string          `json:"variables,omitempty" binding:"omitempty,max=10000"`
+	Design              json.RawMessage `json:"design,omitempty" binding:"max=524288"` // dropped when html_content changes without it
+	SampleData          json.RawMessage `json:"sample_data,omitempty" binding:"max=65536"`
+	IsActive            *bool           `json:"is_active,omitempty"`
+	FromEmail           string          `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
+	FromName            string          `json:"from_name,omitempty" binding:"omitempty,max=255"`
+	ReplyToEmail        string          `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
+	AutoReplyEnabled    *bool           `json:"auto_reply_enabled,omitempty"`
+	AutoReplyTemplateID *uuid.UUID      `json:"auto_reply_template_id,omitempty"`
 }
 
 // TemplateFilters represents filters for listing templates
@@ -223,6 +232,25 @@ type TemplateFilters struct {
 	OrderBy   string     `json:"order_by,omitempty"`
 	Limit     int        `json:"limit,omitempty"`
 	Offset    int        `json:"offset,omitempty"`
+}
+
+// TemplatePreviewRequest is a template that may not be saved yet, with values.
+type TemplatePreviewRequest struct {
+	Subject     string                 `json:"subject" binding:"max=500"`
+	HTMLContent string                 `json:"html_content" binding:"max=1048576"`
+	TextContent string                 `json:"text_content" binding:"max=524288"`
+	Data        map[string]interface{} `json:"data"`
+
+	// For a test email only.
+	ToEmail   string     `json:"to_email" binding:"omitempty,email,max=255"`
+	ProjectID *uuid.UUID `json:"project_id"`
+}
+
+// TemplateProblem says what is wrong with a template, and where.
+type TemplateProblem struct {
+	Part    string `json:"part"`           // subject, html or text
+	Line    int    `json:"line,omitempty"` // counted from 1
+	Message string `json:"message"`
 }
 
 // TemplateTestResult represents the result of testing a template
@@ -244,6 +272,7 @@ type TemplateVersion struct {
 	TextContent string    `json:"text_content"`
 	CreatedAt   time.Time `json:"created_at"`
 	IsActive    bool      `json:"is_active"`
+	Visual      bool      `json:"visual"`
 }
 
 // Email Service management models

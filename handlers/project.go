@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -25,10 +26,11 @@ type CreateProjectRequest struct {
 
 // UpdateProjectRequest represents the request body for updating a project
 type UpdateProjectRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Color       string `json:"color"`
-	IsDefault   *bool  `json:"is_default"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Color       string          `json:"color"`
+	IsDefault   *bool           `json:"is_default"`
+	Brand       json.RawMessage `json:"brand" binding:"max=8192"`
 }
 
 // CreateProject handles POST /api/v1/projects
@@ -119,7 +121,7 @@ func UpdateProject(c *gin.Context) {
 		return
 	}
 
-	project, err := service.UpdateProject(projectID, user.ID, req.Name, req.Description, req.Color, req.IsDefault)
+	project, err := service.UpdateProject(projectID, user.ID, req.Name, req.Description, req.Color, req.IsDefault, req.Brand)
 	if err != nil {
 		respondError(c, err)
 		return

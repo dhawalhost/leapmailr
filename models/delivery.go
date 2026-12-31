@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,14 +56,15 @@ type EmailAttempt struct {
 
 // TemplateRevision is a saved earlier version of a template.
 type TemplateRevision struct {
-	ID          uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TemplateID  uuid.UUID `json:"template_id" gorm:"type:uuid;not null;uniqueIndex:idx_template_revision,priority:1"`
-	Version     int       `json:"version" gorm:"not null;uniqueIndex:idx_template_revision,priority:2"`
-	Name        string    `json:"name"`
-	Subject     string    `json:"subject"`
-	HTMLContent string    `json:"html_content" gorm:"type:text"`
-	TextContent string    `json:"text_content" gorm:"type:text"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          uuid.UUID       `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TemplateID  uuid.UUID       `json:"template_id" gorm:"type:uuid;not null;uniqueIndex:idx_template_revision,priority:1"`
+	Version     int             `json:"version" gorm:"not null;uniqueIndex:idx_template_revision,priority:2"`
+	Name        string          `json:"name"`
+	Subject     string          `json:"subject"`
+	HTMLContent string          `json:"html_content" gorm:"type:text"`
+	TextContent string          `json:"text_content" gorm:"type:text"`
+	Design      json.RawMessage `json:"design,omitempty" gorm:"type:jsonb"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 // Form is a public form endpoint. Its key can only submit to this form, and

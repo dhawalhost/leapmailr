@@ -1,0 +1,1323 @@
+[
+  {
+    "name": "Welcome",
+    "oldName": "Welcome Email - Simple",
+    "about": "For someone who just signed up",
+    "category": "transactional",
+    "subject": "Welcome to {{app_name}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>Welcome to {{app_name}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">Your account is ready</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">Welcome to {{app_name}}</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 14px;\">Hi {{name}},</p>\n<p style=\"margin:0 0 0px;\">Your account is ready. Your dashboard is the best place to start.</p></div></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td align=\"left\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#17211d\" style=\"background:#17211d;border-radius:8px;mso-padding-alt:13px 22px;\"><a href=\"{{dashboard_url}}\" target=\"_blank\" style=\"display:inline-block;padding:13px 22px;color:#ffffff;text-decoration:none;font-weight:bold;text-align:center;\">Open your dashboard</a></td></tr></table></td></tr></table></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">If you get stuck, reply to this email.</p></div></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">You get this email because you created an account at {{app_name}}.</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "Welcome to {{app_name}}\n\nHi {{name}},\n\nYour account is ready. Your dashboard is the best place to start.\n\nOpen your dashboard:\n{{dashboard_url}}\n\nIf you get stuck, reply to this email.\n\nYou get this email because you created an account at {{app_name}}.\n",
+    "variables": [
+      "app_name",
+      "name",
+      "dashboard_url"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "Your account is ready",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Welcome to "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hi "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ","
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Your account is ready. Your dashboard is the best place to start."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "button",
+          "label": "Open your dashboard",
+          "href": "{{dashboard_url}}",
+          "align": "left",
+          "wide": false,
+          "id": "s4"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "If you get stuck, reply to this email."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s5"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "You get this email because you created an account at "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s6"
+        }
+      ]
+    },
+    "sample": {
+      "app_name": "Fern and Kiln",
+      "name": "Asha",
+      "dashboard_url": "https://example.com/dashboard"
+    }
+  },
+  {
+    "name": "Password reset",
+    "oldName": "Password Reset",
+    "about": "A link to choose a new password",
+    "category": "transactional",
+    "subject": "Reset your {{app_name}} password",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>Reset your {{app_name}} password</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">The link works for {{expiry_hours}} hours</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">Reset your password</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 14px;\">Hi {{name}},</p>\n<p style=\"margin:0 0 0px;\">Someone asked to reset the password of your {{app_name}} account. Use this link to choose a new one. It works for {{expiry_hours}} hours.</p></div></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td align=\"left\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#17211d\" style=\"background:#17211d;border-radius:8px;mso-padding-alt:13px 22px;\"><a href=\"{{reset_url}}\" target=\"_blank\" style=\"display:inline-block;padding:13px 22px;color:#ffffff;text-decoration:none;font-weight:bold;text-align:center;\">Choose a new password</a></td></tr></table></td></tr></table></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">If it wasn’t you, ignore this email. Your password stays the same.</p></div></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">Sent by {{app_name}}.</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "Reset your password\n\nHi {{name}},\n\nSomeone asked to reset the password of your {{app_name}} account. Use this link to choose a new one. It works for {{expiry_hours}} hours.\n\nChoose a new password:\n{{reset_url}}\n\nIf it wasn’t you, ignore this email. Your password stays the same.\n\nSent by {{app_name}}.\n",
+    "variables": [
+      "app_name",
+      "expiry_hours",
+      "name",
+      "reset_url"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "The link works for {{expiry_hours}} hours",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reset your password"
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hi "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ","
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Someone asked to reset the password of your "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " account. Use this link to choose a new one. It works for "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "expiry_hours",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " hours."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "button",
+          "label": "Choose a new password",
+          "href": "{{reset_url}}",
+          "align": "left",
+          "wide": false,
+          "id": "s4"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "If it wasn’t you, ignore this email. Your password stays the same."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s5"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Sent by "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s6"
+        }
+      ]
+    },
+    "sample": {
+      "app_name": "Fern and Kiln",
+      "name": "Asha",
+      "expiry_hours": "2",
+      "reset_url": "https://example.com/reset"
+    }
+  },
+  {
+    "name": "Order confirmation",
+    "oldName": "Order Confirmation",
+    "about": "Sent right after a purchase",
+    "category": "transactional",
+    "subject": "Your order {{order_number}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>Your order {{order_number}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">Thank you. We’ll email you again when it ships.</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">We have your order</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 14px;\">Hi {{customer_name}},</p>\n<p style=\"margin:0 0 0px;\">Thank you for your order. We’ll email you again when it ships.</p></div></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"border-bottom:1px solid #dadbdb;\"><tr><td align=\"left\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;border-top:0;color:#616865;font-size:14px;\">Item</td><td align=\"left\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;border-top:0;color:#616865;font-size:14px;\">Quantity</td><td align=\"right\" valign=\"top\" style=\"padding:10px 0px 10px 0;border-top:1px solid #dadbdb;border-top:0;color:#616865;font-size:14px;\">Price</td></tr>\n{{range .items}}<tr><td align=\"left\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;\">{{with .name}}{{.}}{{end}}</td><td align=\"left\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;\">{{with .quantity}}{{.}}{{end}}</td><td align=\"right\" valign=\"top\" style=\"padding:10px 0px 10px 0;border-top:1px solid #dadbdb;\">{{with .price}}{{.}}{{end}}</td></tr>\n{{end}}</table></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"border-bottom:1px solid #dadbdb;\"><tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Order</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{order_number}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Date</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{order_date}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Ship to</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{shipping_address}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Paid with</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{payment_method}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Total</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{total_amount}}</td></tr></table></div>\n<div style=\"padding:0 0 0px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td align=\"left\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#17211d\" style=\"background:#17211d;border-radius:8px;mso-padding-alt:13px 22px;\"><a href=\"{{order_url}}\" target=\"_blank\" style=\"display:inline-block;padding:13px 22px;color:#ffffff;text-decoration:none;font-weight:bold;text-align:center;\">View your order</a></td></tr></table></td></tr></table></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">Questions? Write to {{support_email}}. {{company_name}}</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "We have your order\n\nHi {{customer_name}},\n\nThank you for your order. We’ll email you again when it ships.\n\n{{range .items}}- {{with .name}}{{.}}{{end}}  {{with .quantity}}{{.}}{{end}}  {{with .price}}{{.}}{{end}}\n{{end}}\n\nOrder: {{order_number}}\nDate: {{order_date}}\nShip to: {{shipping_address}}\nPaid with: {{payment_method}}\nTotal: {{total_amount}}\n\nView your order:\n{{order_url}}\n\nQuestions? Write to {{support_email}}. {{company_name}}\n",
+    "variables": [
+      "order_number",
+      "customer_name",
+      "order_date",
+      "shipping_address",
+      "payment_method",
+      "total_amount",
+      "order_url",
+      "support_email",
+      "company_name",
+      "items"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "Thank you. We’ll email you again when it ships.",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "We have your order"
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hi "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "customer_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ","
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Thank you for your order. We’ll email you again when it ships."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "list",
+          "name": "items",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Item"
+            },
+            {
+              "key": "quantity",
+              "label": "Quantity"
+            },
+            {
+              "key": "price",
+              "label": "Price"
+            }
+          ],
+          "id": "s4"
+        },
+        {
+          "type": "details",
+          "rows": [
+            {
+              "label": "Order",
+              "value": "{{order_number}}"
+            },
+            {
+              "label": "Date",
+              "value": "{{order_date}}"
+            },
+            {
+              "label": "Ship to",
+              "value": "{{shipping_address}}"
+            },
+            {
+              "label": "Paid with",
+              "value": "{{payment_method}}"
+            },
+            {
+              "label": "Total",
+              "value": "{{total_amount}}"
+            }
+          ],
+          "id": "s5"
+        },
+        {
+          "type": "button",
+          "label": "View your order",
+          "href": "{{order_url}}",
+          "align": "left",
+          "wide": false,
+          "id": "s6"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Questions? Write to "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "support_email",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ". "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "company_name",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s7"
+        }
+      ]
+    },
+    "sample": {
+      "order_number": "FK-1042",
+      "customer_name": "Asha",
+      "order_date": "31 December 2026",
+      "shipping_address": "14 Beach Road, Goa",
+      "payment_method": "Visa ending in 4242",
+      "total_amount": "₹3,050",
+      "order_url": "https://example.com/orders/1042",
+      "support_email": "help@example.com",
+      "company_name": "Fern and Kiln",
+      "items": [
+        {
+          "name": "Speckled mug",
+          "quantity": "4",
+          "price": "₹2,400"
+        },
+        {
+          "name": "Gift wrap",
+          "quantity": "1",
+          "price": "₹650"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Team invitation",
+    "oldName": "Team Invitation",
+    "about": "Asks someone to join a workspace",
+    "category": "notification",
+    "subject": "{{inviter_name}} invited you to {{workspace_name}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>{{inviter_name}} invited you to {{workspace_name}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">Join {{workspace_name}}</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">{{inviter_name}} ({{inviter_email}}) invited you to work together in {{workspace_name}} on {{app_name}}. Your role will be {{role}}.</p></div></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td align=\"left\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#17211d\" style=\"background:#17211d;border-radius:8px;mso-padding-alt:13px 22px;\"><a href=\"{{invitation_url}}\" target=\"_blank\" style=\"display:inline-block;padding:13px 22px;color:#ffffff;text-decoration:none;font-weight:bold;text-align:center;\">Accept invitation</a></td></tr></table></td></tr></table></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">The invitation ends in {{expiry_days}} days. If you don’t know {{inviter_name}}, ignore this email.</p></div></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">Sent by {{app_name}}.</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "Join {{workspace_name}}\n\n{{inviter_name}} ({{inviter_email}}) invited you to work together in {{workspace_name}} on {{app_name}}. Your role will be {{role}}.\n\nAccept invitation:\n{{invitation_url}}\n\nThe invitation ends in {{expiry_days}} days. If you don’t know {{inviter_name}}, ignore this email.\n\nSent by {{app_name}}.\n",
+    "variables": [
+      "inviter_name",
+      "workspace_name",
+      "inviter_email",
+      "app_name",
+      "role",
+      "invitation_url",
+      "expiry_days"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Join "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "workspace_name",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "inviter_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " ("
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "inviter_email",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ") invited you to work together in "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "workspace_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " on "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ". Your role will be "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "role",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "button",
+          "label": "Accept invitation",
+          "href": "{{invitation_url}}",
+          "align": "left",
+          "wide": false,
+          "id": "s4"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The invitation ends in "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "expiry_days",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " days. If you don’t know "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "inviter_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ", ignore this email."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s5"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Sent by "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "app_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s6"
+        }
+      ]
+    },
+    "sample": {
+      "inviter_name": "Mara Lind",
+      "inviter_email": "mara@example.com",
+      "workspace_name": "Studio",
+      "app_name": "Fern and Kiln",
+      "role": "editor",
+      "invitation_url": "https://example.com/join",
+      "expiry_days": "7"
+    }
+  },
+  {
+    "name": "Newsletter",
+    "oldName": "Newsletter - Modern",
+    "about": "A main story and two short ones",
+    "category": "newsletter",
+    "subject": "{{newsletter_title}}, {{month}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>{{newsletter_title}}, {{month}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">{{featured_title}}</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">{{featured_title}}</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">{{featured_content}}</p></div></div>\n<div style=\"padding:0 0 20px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td align=\"left\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#17211d\" style=\"background:#17211d;border-radius:8px;mso-padding-alt:13px 22px;\"><a href=\"{{featured_url}}\" target=\"_blank\" style=\"display:inline-block;padding:13px 22px;color:#ffffff;text-decoration:none;font-weight:bold;text-align:center;\">Read more</a></td></tr></table></td></tr></table></div>\n<div style=\"padding:0 0 20px;\"><div style=\"border-top:1px solid #dadbdb;font-size:0;line-height:0;\">&nbsp;</div></div>\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:0;\"><!--[if mso]><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td width=\"256\" valign=\"top\"><![endif]--><div class=\"column\" style=\"display:inline-block;width:100%;max-width:256px;vertical-align:top;font-size:16px;\"><div style=\"padding:0 0 12px;\"><h2 style=\"margin:0;font-size:19px;line-height:1.25;font-weight:bold;text-align:left;\">First short story</h2></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">A few lines about it.</p></div></div></div><!--[if mso]></td><td width=\"24\">&nbsp;</td><td width=\"256\" valign=\"top\"><![endif]--><div class=\"column\" style=\"display:inline-block;width:100%;max-width:256px;vertical-align:top;font-size:16px;margin-left:24px;\"><div style=\"padding:0 0 12px;\"><h2 style=\"margin:0;font-size:19px;line-height:1.25;font-weight:bold;text-align:left;\">Second short story</h2></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">A few lines about it.</p></div></div></div><!--[if mso]></td></tr></table><![endif]--></div></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">{{newsletter_title}}, {{month}}.</p><p style=\"margin:8px 0 0;\">{{if .unsubscribe_url}}<a href=\"{{.unsubscribe_url}}\" target=\"_blank\" style=\"color:inherit;text-decoration:underline;\">Unsubscribe</a>{{end}}</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "{{featured_title}}\n\n{{featured_content}}\n\nRead more:\n{{featured_url}}\n\n---\n\nFirst short story\n\nA few lines about it.\n\nSecond short story\n\nA few lines about it.\n\n{{newsletter_title}}, {{month}}.{{if .unsubscribe_url}}\n\nUnsubscribe: {{.unsubscribe_url}}{{end}}\n",
+    "variables": [
+      "newsletter_title",
+      "month",
+      "featured_title",
+      "featured_content",
+      "featured_url"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "{{featured_title}}",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "featured_title",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "featured_content",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "button",
+          "label": "Read more",
+          "href": "{{featured_url}}",
+          "align": "left",
+          "wide": false,
+          "id": "s4"
+        },
+        {
+          "type": "divider",
+          "id": "s5"
+        },
+        {
+          "type": "columns",
+          "cells": [
+            [
+              {
+                "id": "s6",
+                "type": "heading",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "First short story"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "align": "left",
+                "size": "small"
+              },
+              {
+                "id": "s7",
+                "type": "text",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "A few lines about it."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "align": "left"
+              }
+            ],
+            [
+              {
+                "id": "s8",
+                "type": "heading",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Second short story"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "align": "left",
+                "size": "small"
+              },
+              {
+                "id": "s9",
+                "type": "text",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "A few lines about it."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "align": "left"
+              }
+            ]
+          ],
+          "id": "s10"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "newsletter_title",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ", "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "month",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": true,
+          "id": "s11"
+        }
+      ]
+    },
+    "sample": {
+      "newsletter_title": "Notes from the kiln",
+      "month": "January",
+      "featured_title": "Why the new glaze is green",
+      "featured_content": "We changed one oxide, and everything we knew about the kiln changed with it.",
+      "featured_url": "https://example.com/glaze"
+    }
+  },
+  {
+    "name": "Contact form message",
+    "oldName": "Simple Contact Form",
+    "about": "Sends you what a visitor wrote",
+    "category": "contact_form",
+    "subject": "Message from {{name}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>Message from {{name}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">Message from {{name}}</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">{{message}}</p></div></div>\n<div style=\"padding:0 0 0px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"border-bottom:1px solid #dadbdb;\"><tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Email</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{email}}</td></tr></table></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">Sent from the contact form on your website.</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "Message from {{name}}\n\n{{message}}\n\nEmail: {{email}}\n\nSent from the contact form on your website.\n",
+    "variables": [
+      "name",
+      "message",
+      "email"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "",
+      "blocks": [
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Message from "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "name",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s1"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "message",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s2"
+        },
+        {
+          "type": "details",
+          "rows": [
+            {
+              "label": "Email",
+              "value": "{{email}}"
+            }
+          ],
+          "id": "s3"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Sent from the contact form on your website."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s4"
+        }
+      ]
+    },
+    "sample": {
+      "name": "Asha Rao",
+      "message": "Do you ship to Goa?",
+      "email": "asha@example.com"
+    }
+  },
+  {
+    "name": "Business inquiry",
+    "oldName": "Business Contact Form",
+    "about": "A contact form with company and phone",
+    "category": "contact_form",
+    "subject": "Inquiry from {{company}}",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>Inquiry from {{company}}</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">Inquiry from {{company}}</h1></div>\n<div style=\"padding:0 0 20px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 0px;\">{{message}}</p></div></div>\n<div style=\"padding:0 0 0px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"border-bottom:1px solid #dadbdb;\"><tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Name</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{name}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Company</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{company}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Email</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{email}}</td></tr>\n<tr><td width=\"34%\" valign=\"top\" style=\"padding:10px 12px 10px 0;border-top:1px solid #dadbdb;color:#616865;\">Phone</td><td valign=\"top\" style=\"padding:10px 0;border-top:1px solid #dadbdb;\">{{phone}}</td></tr></table></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">Sent from the contact form on your website.</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "Inquiry from {{company}}\n\n{{message}}\n\nName: {{name}}\nCompany: {{company}}\nEmail: {{email}}\nPhone: {{phone}}\n\nSent from the contact form on your website.\n",
+    "variables": [
+      "company",
+      "message",
+      "name",
+      "email",
+      "phone"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "",
+      "blocks": [
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Inquiry from "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "company",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s1"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "message",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s2"
+        },
+        {
+          "type": "details",
+          "rows": [
+            {
+              "label": "Name",
+              "value": "{{name}}"
+            },
+            {
+              "label": "Company",
+              "value": "{{company}}"
+            },
+            {
+              "label": "Email",
+              "value": "{{email}}"
+            },
+            {
+              "label": "Phone",
+              "value": "{{phone}}"
+            }
+          ],
+          "id": "s3"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Sent from the contact form on your website."
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s4"
+        }
+      ]
+    },
+    "sample": {
+      "company": "Tidepool Books",
+      "message": "Could you make 40 mugs with our logo?",
+      "name": "Leo Park",
+      "email": "leo@example.com",
+      "phone": "+91 98765 43210"
+    }
+  },
+  {
+    "name": "Message received",
+    "oldName": "Thank You - Auto Reply",
+    "about": "Tells people you got their message",
+    "category": "auto_reply",
+    "subject": "We got your message",
+    "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"x-apple-disable-message-reformatting\">\n<meta name=\"color-scheme\" content=\"light\">\n<meta name=\"supported-color-schemes\" content=\"light\">\n<title>We got your message</title>\n<style>\n@media (max-width: 600px) {\n  .column { max-width: 100% !important; margin: 0 0 20px !important; }\n  .card { padding: 24px 20px !important; }\n}\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f5;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">We usually reply within {{response_time}} hours</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" bgcolor=\"#f4f6f5\" style=\"background:#f4f6f5;\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\n<!--[if mso]><table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td class=\"card\" bgcolor=\"#ffffff\" style=\"padding:32px;background:#ffffff;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#17211d;text-align:left;\">\n<div style=\"padding:0 0 20px;\"><h1 style=\"margin:0;font-size:26px;line-height:1.25;font-weight:bold;text-align:left;\">We got your message</h1></div>\n<div style=\"padding:0 0 0px;\"><div style=\"text-align:left;\"><p style=\"margin:0 0 14px;\">Hi {{name}},</p>\n<p style=\"margin:0 0 14px;\">Thank you for writing to {{company_name}}. We usually reply within {{response_time}} hours.</p>\n<p style=\"margin:0 0 0px;\">If you forgot something, reply to this email.</p></div></div>\n</td></tr></table>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"max-width:600px;\"><tr><td style=\"padding:20px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#5d5d5d;text-align:left;\">\n<div style=\"padding:0 0 0px;\"><div style=\"font-size:13px;line-height:1.5;\"><p style=\"margin:0 0 0px;\">{{company_name}}</p></div></div>\n</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>\n",
+    "text": "We got your message\n\nHi {{name}},\n\nThank you for writing to {{company_name}}. We usually reply within {{response_time}} hours.\n\nIf you forgot something, reply to this email.\n\n{{company_name}}\n",
+    "variables": [
+      "response_time",
+      "name",
+      "company_name"
+    ],
+    "design": {
+      "version": 1,
+      "preheader": "We usually reply within {{response_time}} hours",
+      "blocks": [
+        {
+          "type": "logo",
+          "align": "left",
+          "id": "s1"
+        },
+        {
+          "type": "heading",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "We got your message"
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "size": "large",
+          "id": "s2"
+        },
+        {
+          "type": "text",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hi "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ","
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Thank you for writing to "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "company_name",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": ". We usually reply within "
+                  },
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "response_time",
+                      "fallback": ""
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": " hours."
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "If you forgot something, reply to this email."
+                  }
+                ]
+              }
+            ]
+          },
+          "align": "left",
+          "id": "s3"
+        },
+        {
+          "type": "footer",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "variable",
+                    "attrs": {
+                      "name": "company_name",
+                      "fallback": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "unsubscribe": false,
+          "id": "s4"
+        }
+      ]
+    },
+    "sample": {
+      "name": "Asha",
+      "company_name": "Fern and Kiln",
+      "response_time": "24"
+    }
+  }
+]

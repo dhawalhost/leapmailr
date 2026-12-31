@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -90,8 +91,11 @@ func GetDefaultProject(userID uuid.UUID) (*models.Project, error) {
 }
 
 // UpdateProject updates a project
-func UpdateProject(projectID, userID uuid.UUID, name, description, color string, isDefault *bool) (*models.Project, error) {
+func UpdateProject(projectID, userID uuid.UUID, name, description, color string, isDefault *bool, brand json.RawMessage) (*models.Project, error) {
 	db := database.GetDB()
+	if err := checkObject("brand", &brand); err != nil {
+		return nil, err
+	}
 
 	// Verify ownership
 	project, err := GetProjectByID(projectID, userID)
@@ -121,6 +125,9 @@ func UpdateProject(projectID, userID uuid.UUID, name, description, color string,
 	}
 	if isDefault != nil {
 		updates["is_default"] = *isDefault
+	}
+	if len(brand) > 0 {
+		updates["brand"] = brand
 	}
 
 	if err := db.Model(project).Updates(updates).Error; err != nil {

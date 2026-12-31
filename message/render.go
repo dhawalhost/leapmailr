@@ -15,13 +15,14 @@ var (
 	// {{name}} is accepted as a shorthand for {{.name}}.
 	bareVariable = regexp.MustCompile(`\{\{\s*([A-Za-z_]\w*)\s*\}\}`)
 	fieldName    = regexp.MustCompile(`\.([A-Za-z_]\w*)`)
+	listName     = regexp.MustCompile(`\{\{-?\s*range\s+(?:\$\w+\s*(?:,\s*\$\w+\s*)?:=\s*)?\.([A-Za-z_]\w*)`)
 	// Outlook conditional comments. html/template removes comments, so these
 	// are swapped for markers while rendering.
 	outlookComment = regexp.MustCompile(`(?i)<!--\[if [^\]]*\]>(?:<!-->|-->)?|(?:<!--)?<!\[endif\]-->`)
 	lineBreaks     = strings.NewReplacer("\r", " ", "\n", " ", "\x00", "")
 )
 
-var templateKeywords = map[string]bool{"end": true, "else": true, "break": true, "continue": true}
+var templateKeywords = map[string]bool{"end": true, "else": true, "if": true, "range": true, "with": true, "break": true, "continue": true}
 
 func normaliseTemplate(src string) string {
 	return bareVariable.ReplaceAllStringFunc(src, func(m string) string {
@@ -45,6 +46,12 @@ func withDefaults(src string, params map[string]interface{}) map[string]interfac
 	for _, m := range fieldName.FindAllStringSubmatch(src, -1) {
 		if _, ok := out[m[1]]; !ok {
 			out[m[1]] = ""
+		}
+	}
+	// {{range}} can go over a missing value, but not over an empty text.
+	for _, m := range listName.FindAllStringSubmatch(src, -1) {
+		if out[m[1]] == "" {
+			delete(out, m[1])
 		}
 	}
 	return out
