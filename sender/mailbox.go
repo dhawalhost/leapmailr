@@ -16,14 +16,14 @@ var mailboxes = func() map[string][]string {
 		"smtp.mail.yahoo.com":                                    "yahoo.com yahoo.co.in yahoo.in yahoo.co.uk yahoo.fr yahoo.de yahoo.es yahoo.it yahoo.ca yahoo.com.au yahoo.com.br ymail.com rocketmail.com",
 		"smtp.mail.me.com":                                       "icloud.com me.com mac.com",
 		"smtp.aol.com":                                           "aol.com",
-		"smtp.zoho.com smtp.zoho.in smtp.zoho.eu":                "zohomail.com zohomail.in zohomail.eu zoho.com",
-		"mail.gmx.com mail.gmx.net":                              "gmx.com gmx.net gmx.de gmx.at gmx.ch gmx.us",
-		"smtp.web.de":                                            "web.de",
-		"smtp.mail.com":                                          "mail.com",
-		"smtp.fastmail.com":                                      "fastmail.com fastmail.fm",
-		"smtp.yandex.com smtp.yandex.ru":                         "yandex.com yandex.ru",
-		"smtp.rediffmail.com":                                    "rediffmail.com",
-		"smtp.protonmail.ch":                                     "proton.me protonmail.com pm.me",
+		"smtp.zoho.com smtp.zoho.in smtp.zoho.eu smtp.zoho.com.au smtp.zoho.jp smtp.zoho.sa smtp.zoho.ae smtp.zoho.uk smtp.zohocloud.ca smtp.zoho.com.cn": "zohomail.com zohomail.in zohomail.eu zoho.com",
+		"mail.gmx.com mail.gmx.net":      "gmx.com gmx.net gmx.de gmx.at gmx.ch gmx.us",
+		"smtp.web.de":                    "web.de",
+		"smtp.mail.com":                  "mail.com",
+		"smtp.fastmail.com":              "fastmail.com fastmail.fm",
+		"smtp.yandex.com smtp.yandex.ru": "yandex.com yandex.ru",
+		"smtp.rediffmail.com":            "rediffmail.com",
+		"smtp.protonmail.ch":             "proton.me protonmail.com pm.me",
 	} {
 		for _, d := range strings.Fields(domains) {
 			out[d] = strings.Fields(servers)

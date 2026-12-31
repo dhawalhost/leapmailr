@@ -14,7 +14,7 @@ type SMTPProvider struct {
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
 	Description  string              `json:"description"`
-	Host         string              `json:"host"`
+	Host         string              `json:"host"` // {key} stands for the value of that field
 	Port         int                 `json:"port"`
 	UseTLS       bool                `json:"use_tls"`
 	UseSSL       bool                `json:"use_ssl"`
@@ -29,11 +29,19 @@ type SMTPProvider struct {
 type SMTPProviderField struct {
 	Key         string `json:"key"`
 	Label       string `json:"label"`
-	Type        string `json:"type"` // "text", "password", "number", "email"
+	Type        string `json:"type"` // "text", "password", "number", "email", "select"
 	Required    bool   `json:"required"`
 	Placeholder string `json:"placeholder,omitempty"`
 	Description string `json:"description,omitempty"`
 	Default     string `json:"default,omitempty"`
+
+	Options []SMTPFieldOption `json:"options,omitempty"` // for "select"
+}
+
+// SMTPFieldOption is one choice of a "select" field.
+type SMTPFieldOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 // GetSMTPProviders returns all available SMTP providers
@@ -98,7 +106,7 @@ func GetSMTPProviders() []SMTPProvider {
 			ID:           "ses",
 			Name:         "Amazon SES",
 			Description:  "Amazon Simple Email Service - Scalable email platform",
-			Host:         "email-smtp.us-east-1.amazonaws.com",
+			Host:         "email-smtp.{region}.amazonaws.com",
 			Port:         587,
 			UseTLS:       true,
 			UseSSL:       false,
@@ -233,7 +241,7 @@ func GetSMTPProviders() []SMTPProvider {
 			ID:           "zoho",
 			Name:         "Zoho Mail",
 			Description:  "Zoho Mail SMTP server",
-			Host:         "smtp.zoho.com",
+			Host:         "{plan}.{region}",
 			Port:         587,
 			UseTLS:       true,
 			UseSSL:       false,
@@ -241,7 +249,7 @@ func GetSMTPProviders() []SMTPProvider {
 			Category:     "smtp",
 			HelpURL:      "https://www.zoho.com/mail/help/zoho-smtp.html",
 			Logo:         "/providers/zoho.svg",
-			Fields:       StandardSMTPFields("your-email@zoho.com", "Your Zoho email address (same as username)"),
+			Fields:       zohoFields(),
 		},
 		{
 			ID:           "icloud",
