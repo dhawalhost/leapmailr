@@ -96,6 +96,8 @@ func runMigrations() error {
 		&models.DriveConnection{},
 		&models.FormSubmission{},
 		&models.SubmissionReply{},
+		&models.SubmissionFile{},
+		&models.FileContent{},
 		&models.Alert{},
 		&models.FormDestination{},
 		&models.Forward{},

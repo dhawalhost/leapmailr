@@ -8,7 +8,7 @@ before(async () => {
   server = createServer(async (req, res) => {
     let body = '';
     for await (const part of req) body += part;
-    seen.push({ method: req.method, path: req.url, headers: req.headers, body: body && JSON.parse(body) });
+    seen.push({ method: req.method, path: req.url, headers: req.headers, body: req.headers['content-type']?.startsWith('multipart/') ? body : body && JSON.parse(body) });
     const [status, data] = answers.length > 1 ? answers.shift() : answers[0];
     if (status === 0) return req.socket.destroy();
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data));
@@ -76,6 +76,18 @@ test('submitForm joins repeated fields and sends no key', async () => {
   assert.equal(seen[0].path, '/api/v1/f/form_1');
   assert.equal(seen[0].headers.authorization, undefined);
   assert.deepEqual(seen[0].body, { email: 'a@example.com', topic: 'one, two' });
+});
+
+test('submitForm sends files, and leaves out empty file fields', async () => {
+  answers = [[200, { status: 'success' }]];
+  const form = new FormData();
+  form.append('email', 'a@example.com'); form.append('cv', new File([], ''));
+  await submitForm('f', form, { url });
+  assert.deepEqual(seen[0].body, { email: 'a@example.com' });
+  form.append('photo', new File(['hello'], 'a.txt'));
+  await submitForm('f', form, { url });
+  assert.match(seen[1].headers['content-type'], /^multipart\/form-data; boundary=/);
+  assert.match(seen[1].body, /filename="a.txt"[\s\S]*hello/);
 });
 
 test('an API key is refused in a web page', () => {

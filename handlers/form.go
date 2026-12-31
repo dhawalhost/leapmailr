@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dhawalhost/leapmailr/files"
 	"github.com/dhawalhost/leapmailr/middleware"
 	"github.com/dhawalhost/leapmailr/models"
 	"github.com/dhawalhost/leapmailr/service"
@@ -82,12 +83,12 @@ func DeleteFormHandler(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func submitForm(c *gin.Context, key string, fields map[string]interface{}) bool {
+func submitForm(c *gin.Context, key string, fields map[string]interface{}, uploads []service.Upload) bool {
 	if !middleware.Allow("form-ip:"+key+":"+c.ClientIP(), 5) || !middleware.Allow("form:"+key, 60) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many submissions. Please try again in a minute."})
 		return false
 	}
-	err := service.NewFormService().Submit(key, c.GetHeader("Origin"), fields)
+	err := service.NewFormService().Submit(key, c.GetHeader("Origin"), fields, uploads)
 	if service.IsNotFound(err) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "This form doesn't exist or is turned off"})
 		return false
@@ -103,21 +104,27 @@ func submitForm(c *gin.Context, key string, fields map[string]interface{}) bool 
 func SubmitFormHandler(c *gin.Context) {
 	isJSON := strings.HasPrefix(c.ContentType(), "application/json")
 	fields := map[string]interface{}{}
+	var uploads []service.Upload
 	if isJSON {
 		if err := c.ShouldBindJSON(&fields); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid form data"})
 			return
 		}
 	} else {
-		if err := c.Request.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		if err := c.Request.ParseMultipartForm(files.MaxBytes + 1<<20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid form data"})
 			return
 		}
 		for k, v := range c.Request.PostForm {
 			fields[k] = strings.Join(v, ", ")
 		}
+		var err error
+		if uploads, err = readUploads(c.Request.MultipartForm); err != nil {
+			respondError(c, err)
+			return
+		}
 	}
-	if !submitForm(c, c.Param("key"), fields) {
+	if !submitForm(c, c.Param("key"), fields, uploads) {
 		return
 	}
 	if !isJSON && strings.Contains(c.GetHeader("Accept"), "text/html") {
@@ -142,7 +149,7 @@ func SendFormHandler(c *gin.Context) {
 	if body.Captcha != "" {
 		body.Params["captcha_token"] = body.Captcha
 	}
-	if submitForm(c, body.FormKey, body.Params) {
+	if submitForm(c, body.FormKey, body.Params, nil) {
 		c.JSON(http.StatusOK, "OK")
 	}
 }

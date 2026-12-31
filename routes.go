@@ -219,6 +219,7 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.GET("/export", handlers.ExportSubmissionsHandler)
 				submissions.PATCH("", handlers.ChangeSubmissionsHandler)
 				submissions.POST("/:id/send", handlers.ResendSubmissionHandler)
+				submissions.GET("/:id/files/:file", handlers.DownloadFileHandler)
 				submissions.GET("/:id/replies", handlers.ListRepliesHandler)
 				submissions.POST("/:id/replies", handlers.ReplyHandler)
 				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)

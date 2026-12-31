@@ -138,8 +138,11 @@ export class LeapMailr {
 /** Sends a form message. Safe in a web page: a form key can't do anything else. */
 export async function submitForm(formKey, fields, { url, timeout = 30_000, fetch = globalThis.fetch } = {}) {
   let values = fields;
+  let body;
   if (typeof HTMLFormElement !== 'undefined' && fields instanceof HTMLFormElement) values = new FormData(fields);
   if (values instanceof FormData) {
+    // An empty file field still counts as a file, without a name.
+    if ([...values.values()].some((v) => typeof v !== 'string' && v.size > 0)) body = values;
     const all = {};
     for (const [name, value] of values) {
       if (typeof value === 'string') all[name] = name in all ? `${all[name]}, ${value}` : value;
@@ -148,8 +151,7 @@ export async function submitForm(formKey, fields, { url, timeout = 30_000, fetch
   }
   await call(`${base(url)}/f/${encodeURIComponent(formKey)}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(values),
+    ...(body ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) }),
     timeout,
     fetch,
   });

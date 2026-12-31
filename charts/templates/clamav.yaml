@@ -1,0 +1,43 @@
+{{- with .Values.clamav }}
+{{- if .enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: leapmailr-clamav
+spec:
+  selector: {app: leapmailr-clamav}
+  ports:
+    - {name: clamd, port: 3310, targetPort: clamd}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leapmailr-clamav
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # two at once would need twice the memory
+  selector:
+    matchLabels: {app: leapmailr-clamav}
+  template:
+    metadata:
+      labels: {app: leapmailr-clamav}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: clamav
+          image: {{ .image }}
+          env:
+            # Loading new virus lists next to the old ones doubles the memory.
+            - {name: CLAMD_CONF_ConcurrentDatabaseReload, value: "no"}
+          ports:
+            - {name: clamd, containerPort: 3310}
+          startupProbe:   # it reads its virus lists first
+            tcpSocket: {port: clamd}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: clamd}
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+{{- end }}
+{{- end }}
