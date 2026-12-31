@@ -121,6 +121,9 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 	} else if why != "" {
 		return nil, invalid("%s", why)
 	}
+	if err := NewLimitService().Check(d.userID, 1); err != nil {
+		return nil, err
+	}
 	email := &models.EmailLog{
 		ID: id, UserID: &d.userID, TemplateID: d.templateID, ServiceID: &d.service.ID,
 		FromEmail: fromEmail,
@@ -281,6 +284,9 @@ func (s *EmailService) SendBulkEmail(req models.BulkEmailRequest, userID uuid.UU
 		return nil, err
 	} else if why != "" {
 		return nil, invalid("%s", why)
+	}
+	if err := NewLimitService().Check(userID, len(req.Recipients)); err != nil {
+		return nil, err
 	}
 	res := &BulkResult{BatchID: uuid.New(), Skipped: []SkippedRecipient{}}
 	seen := make(map[string]bool, len(req.Recipients))

@@ -74,7 +74,7 @@ type Template struct {
 // EmailLog represents an email sending log
 type EmailLog struct {
 	ID             uuid.UUID  `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
-	UserID         *uuid.UUID `json:"user_id,omitempty" gorm:"type:uuid;index;uniqueIndex:idx_email_idempotency,priority:1"`
+	UserID         *uuid.UUID `json:"user_id,omitempty" gorm:"type:uuid;index;uniqueIndex:idx_email_idempotency,priority:1;index:idx_email_user_created,priority:1"`
 	OrganizationID *uuid.UUID `json:"organization_id,omitempty" gorm:"type:uuid"`
 	TemplateID     *uuid.UUID `json:"template_id,omitempty" gorm:"type:uuid"`
 	ServiceID      *uuid.UUID `json:"service_id,omitempty" gorm:"type:uuid"`
@@ -94,7 +94,8 @@ type EmailLog struct {
 	DeliveredAt    *time.Time `json:"delivered_at"`
 	OpenedAt       *time.Time `json:"opened_at"`
 	ClickedAt      *time.Time `json:"clicked_at"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ComplainedAt   *time.Time `json:"complained_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at" gorm:"index:idx_email_user_created,priority:2"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 
 	// Relationships
@@ -107,8 +108,8 @@ type EmailLog struct {
 
 // EmailRequest represents a request to send an email
 type EmailRequest struct {
-	ServiceID          *uuid.UUID             `json:"service_id,omitempty" binding:"omitempty,uuid"`
-	TemplateID         uuid.UUID              `json:"template_id" binding:"required,uuid"`
+	ServiceID          *uuid.UUID             `json:"service_id,omitempty"`
+	TemplateID         uuid.UUID              `json:"template_id" binding:"required"`
 	ToEmail            string                 `json:"to_email" binding:"required,email,max=255"`
 	ToName             string                 `json:"to_name,omitempty" binding:"omitempty,max=255"`
 	FromEmail          string                 `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
@@ -117,29 +118,29 @@ type EmailRequest struct {
 	TemplateParams     map[string]interface{} `json:"template_params,omitempty"`
 	Attachments        []EmailAttachment      `json:"attachments,omitempty" binding:"omitempty,max=10,dive"`
 	ScheduleAt         *time.Time             `json:"schedule_at,omitempty"`
-	Tags               []string               `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50,alphanumunicode"`
-	EnableTracking     bool                   `json:"enable_tracking" binding:"omitempty"` // Enable open and click tracking
+	Tags               []string               `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50"`
+	EnableTracking     bool                   `json:"enable_tracking"` // Enable open and click tracking
 	ReplyTo            string                 `json:"reply_to,omitempty" binding:"omitempty,email,max=255"`
 	IncludeUnsubscribe bool                   `json:"include_unsubscribe,omitempty"` // adds one-click unsubscribe headers
 	IdempotencyKey     string                 `json:"idempotency_key,omitempty" binding:"omitempty,max=255"`
 	// Auto-reply configuration (template-based)
 	AutoReplyEnabled    bool       `json:"auto_reply_enabled,omitempty"`
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty" binding:"omitempty,uuid"`
+	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty"`
 }
 
 // BulkEmailRequest represents a request to send bulk emails
 type BulkEmailRequest struct {
-	ServiceID          *uuid.UUID             `json:"service_id,omitempty" binding:"omitempty,uuid"`
-	TemplateID         uuid.UUID              `json:"template_id" binding:"required,uuid"`
-	Recipients         []EmailRecipient       `json:"recipients" binding:"required,min=1,max=1000,dive"`
+	ServiceID          *uuid.UUID             `json:"service_id,omitempty"`
+	TemplateID         uuid.UUID              `json:"template_id" binding:"required"`
+	Recipients         []EmailRecipient       `json:"recipients" binding:"required,min=1,max=1000"`
 	FromEmail          string                 `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
 	FromName           string                 `json:"from_name,omitempty" binding:"omitempty,max=255"`
 	Subject            string                 `json:"subject,omitempty" binding:"omitempty,max=500"`
 	DefaultParams      map[string]interface{} `json:"default_params,omitempty"`
 	ScheduleAt         *time.Time             `json:"schedule_at,omitempty"`
-	Tags               []string               `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50,alphanumunicode"`
-	EnableTracking     bool                   `json:"enable_tracking" binding:"omitempty"` // Enable open and click tracking
-	IncludeUnsubscribe *bool                  `json:"include_unsubscribe,omitempty"`       // on unless set to false
+	Tags               []string               `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50"`
+	EnableTracking     bool                   `json:"enable_tracking"`               // Enable open and click tracking
+	IncludeUnsubscribe *bool                  `json:"include_unsubscribe,omitempty"` // on unless set to false
 }
 
 // EmailHistoryFilters narrows the email history
@@ -181,8 +182,8 @@ type WebhookEvent struct {
 
 // CreateTemplateRequest represents a request to create a template
 type CreateTemplateRequest struct {
-	ProjectID           *uuid.UUID `json:"project_id,omitempty" binding:"omitempty,uuid"`
-	Name                string     `json:"name" binding:"required,max=255,alphanumunicode"`
+	ProjectID           *uuid.UUID `json:"project_id,omitempty"`
+	Name                string     `json:"name" binding:"required,max=255"`
 	Description         string     `json:"description,omitempty" binding:"omitempty,max=1000"`
 	Subject             string     `json:"subject" binding:"required,max=500"`
 	HTMLContent         string     `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
@@ -192,12 +193,12 @@ type CreateTemplateRequest struct {
 	FromName            string     `json:"from_name,omitempty" binding:"omitempty,max=255"`
 	ReplyToEmail        string     `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
 	AutoReplyEnabled    bool       `json:"auto_reply_enabled,omitempty"`
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty" binding:"omitempty,uuid"`
+	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty"`
 }
 
 // UpdateTemplateRequest represents a request to update a template
 type UpdateTemplateRequest struct {
-	Name                string     `json:"name,omitempty" binding:"omitempty,max=255,alphanumunicode"`
+	Name                string     `json:"name,omitempty" binding:"omitempty,max=255"`
 	Description         string     `json:"description,omitempty" binding:"omitempty,max=1000"`
 	Subject             string     `json:"subject,omitempty" binding:"omitempty,max=500"`
 	HTMLContent         string     `json:"html_content,omitempty" binding:"omitempty,max=1048576"` // 1MB max
@@ -208,7 +209,7 @@ type UpdateTemplateRequest struct {
 	FromName            string     `json:"from_name,omitempty" binding:"omitempty,max=255"`
 	ReplyToEmail        string     `json:"reply_to_email,omitempty" binding:"omitempty,email,max=255"`
 	AutoReplyEnabled    *bool      `json:"auto_reply_enabled,omitempty"`
-	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty" binding:"omitempty,uuid"`
+	AutoReplyTemplateID *uuid.UUID `json:"auto_reply_template_id,omitempty"`
 }
 
 // TemplateFilters represents filters for listing templates
@@ -246,8 +247,8 @@ type TemplateVersion struct {
 
 // CreateEmailServiceRequest represents a request to create an email service
 type CreateEmailServiceRequest struct {
-	ProjectID        *uuid.UUID             `json:"project_id,omitempty" binding:"omitempty,uuid"`
-	Name             string                 `json:"name" binding:"required,max=255,alphanumunicode"`
+	ProjectID        *uuid.UUID             `json:"project_id,omitempty"`
+	Name             string                 `json:"name" binding:"required,max=255"`
 	Provider         string                 `json:"provider" binding:"required,oneof=smtp sendgrid mailgun ses postmark resend"`
 	Configuration    map[string]interface{} `json:"configuration" binding:"required"`
 	FromEmail        string                 `json:"from_email" binding:"required,email,max=255"`
@@ -260,7 +261,7 @@ type CreateEmailServiceRequest struct {
 
 // UpdateEmailServiceRequest represents a request to update an email service
 type UpdateEmailServiceRequest struct {
-	Name             string                 `json:"name,omitempty" binding:"omitempty,max=255,alphanumunicode"`
+	Name             string                 `json:"name,omitempty" binding:"omitempty,max=255"`
 	Configuration    map[string]interface{} `json:"configuration,omitempty"`
 	FromEmail        string                 `json:"from_email,omitempty" binding:"omitempty,email,max=255"`
 	FromName         string                 `json:"from_name,omitempty" binding:"omitempty,max=255"`

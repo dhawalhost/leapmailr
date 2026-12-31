@@ -82,6 +82,12 @@ Nobody can verify a shared domain like `gmail.com`. An address there works only 
 
 Domains are looked up with the server's DNS settings. Set `DNS_SERVER`, for example `1.1.1.1:53`, to use another one.
 
+## Accounts and limits
+
+If strangers can sign up to your server, set `SENDING_LIMITS=true`. A new account can then send 100 emails in 24 hours. That grows to 500, 2,500 and 10,000 as its emails go out on more days without bouncing. An account is paused when more than 10% of its last week's emails bounce, or when several people report them as spam. Emails that are waiting are kept.
+
+Put your own address in `ADMIN_EMAILS` to get an Accounts page, where you can look at accounts, pause or resume them and give one its own limit. It shows counts, never the content of emails.
+
 ## Google
 
 Customers can sign in with Google and save a daily backup of their setup to their own Google Drive. Both stay hidden until you set this up:

@@ -29,7 +29,8 @@ type Result struct {
 // Store keeps the queue. Several servers can share one: Claim gives each job
 // to a single worker.
 type Store interface {
-	// Claim leases up to n jobs that are due, leaving out the given customers.
+	// Claim leases up to n jobs that are due, leaving out the given customers
+	// and those whose sending is paused.
 	Claim(n int, except []uuid.UUID) ([]models.EmailJob, error)
 	// Email returns the email behind a job, or ErrGone.
 	Email(job models.EmailJob) (models.EmailLog, error)
@@ -67,7 +68,8 @@ func (s postgresStore) Claim(n int, except []uuid.UUID) ([]models.EmailJob, erro
 		args = append(args, except)
 	}
 	err := s.db.Raw(`UPDATE email_jobs SET locked_until = ? WHERE id IN (
-		SELECT id FROM email_jobs WHERE run_at <= ? AND (locked_until IS NULL OR locked_until < ?) `+skip+`
+		SELECT id FROM email_jobs WHERE run_at <= ? AND (locked_until IS NULL OR locked_until < ?)
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.paused_at IS NOT NULL) `+skip+`
 		ORDER BY priority, run_at LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING *`, append(args, n)...).Scan(&jobs).Error
 	return jobs, err
 }

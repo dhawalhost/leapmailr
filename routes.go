@@ -216,6 +216,15 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)
 			}
 
+			// For the people who run this server
+			accounts := protected.Group("/accounts", handlers.RequireSession(), handlers.RequireAdmin())
+			{
+				accounts.GET("", handlers.ListAccountsHandler)
+				accounts.POST("/:id/pause", handlers.PauseAccountHandler)
+				accounts.POST("/:id/resume", handlers.ResumeAccountHandler)
+				accounts.PUT("/:id/limit", handlers.SetAccountLimitHandler)
+			}
+
 			// Domains the account can send from
 			domains := protected.Group("/sender-domains")
 			{

@@ -16,7 +16,7 @@ import (
 func SendEmailHandler(c *gin.Context) {
 	var req models.EmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data", "details": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if key := c.GetHeader("Idempotency-Key"); key != "" {
@@ -42,7 +42,7 @@ func SendEmailHandler(c *gin.Context) {
 func SendBulkEmailHandler(c *gin.Context) {
 	var req models.BulkEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data", "details": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	result, err := service.NewEmailService().SendBulkEmail(req, currentUser(c).ID)

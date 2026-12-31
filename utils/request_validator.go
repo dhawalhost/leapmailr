@@ -1,178 +1,78 @@
 package utils
 
 import (
-	"net"
-	"regexp"
+	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
 
-// CustomValidator holds custom validation functions
-type CustomValidator struct {
-	Validator *validator.Validate
+// RequestValidator checks the `binding` rules of request bodies for Gin and
+// explains what is wrong in words, with the field names that callers use.
+type RequestValidator struct{ rules *validator.Validate }
+
+// NewRequestValidator creates a request validator
+func NewRequestValidator() *RequestValidator {
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.SetTagName("binding")
+	v.RegisterTagNameFunc(func(f reflect.StructField) string {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		return name
+	})
+	return &RequestValidator{v}
 }
 
-// NewCustomValidator creates a new validator with custom rules
-func NewCustomValidator() *CustomValidator {
-	v := validator.New()
+// Engine implements binding.StructValidator
+func (v *RequestValidator) Engine() any { return v.rules }
 
-	// Register custom validators
-	_ = v.RegisterValidation("mxlookup", validateEmailMX)
-	_ = v.RegisterValidation("noxss", validateNoXSS)
-	_ = v.RegisterValidation("nosqli", validateNoSQLi)
-	_ = v.RegisterValidation("safepath", validateSafePath)
-	_ = v.RegisterValidation("alphanumunicode", validateAlphaNumUnicode)
-
-	return &CustomValidator{Validator: v}
+// ValidateStruct implements binding.StructValidator
+func (v *RequestValidator) ValidateStruct(obj any) error {
+	t := reflect.TypeOf(obj)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil // maps and lists have no rules
+	}
+	var broken validator.ValidationErrors
+	if err := v.rules.Struct(obj); !errors.As(err, &broken) {
+		return err
+	}
+	said := make([]string, len(broken))
+	for i, b := range broken {
+		said[i] = explain(b)
+	}
+	return errors.New(strings.Join(said, ", "))
 }
 
-// validateEmailMX validates that an email domain has valid MX records
-func validateEmailMX(fl validator.FieldLevel) bool {
-	email := fl.Field().String()
-	if email == "" {
-		return true // Let required tag handle empty strings
-	}
-
-	parts := strings.Split(email, "@")
-	if len(parts) != 2 {
-		return false
-	}
-
-	domain := parts[1]
-	mx, err := net.LookupMX(domain)
-	if err != nil || len(mx) == 0 {
-		return false
-	}
-
-	return true
-}
-
-// validateNoXSS checks for common XSS patterns
-func validateNoXSS(fl validator.FieldLevel) bool {
-	str := fl.Field().String()
-	if str == "" {
-		return true
-	}
-
-	// Common XSS patterns
-	xssPatterns := []string{
-		`<script`,
-		`javascript:`,
-		`onerror=`,
-		`onclick=`,
-		`onload=`,
-		`<iframe`,
-		`<embed`,
-		`<object`,
-		`eval\(`,
-		`expression\(`,
-	}
-
-	lowerStr := strings.ToLower(str)
-	for _, pattern := range xssPatterns {
-		if strings.Contains(lowerStr, pattern) {
-			return false
+func explain(b validator.FieldError) string {
+	unit := ""
+	switch b.Kind() {
+	case reflect.String:
+		unit = " characters"
+	case reflect.Slice:
+		unit = " items"
+		if b.Type().Elem().Kind() == reflect.Uint8 {
+			unit = " bytes"
 		}
 	}
-
-	// Check for encoded script tags
-	encodedPatterns := []string{
-		`%3Cscript`,
-		`&lt;script`,
-		`&#60;script`,
+	switch b.Tag() {
+	case "required":
+		return b.Field() + " is required"
+	case "email":
+		return b.Field() + " must be an email address"
+	case "max":
+		return fmt.Sprintf("%s must be at most %s%s", b.Field(), b.Param(), unit)
+	case "min":
+		return fmt.Sprintf("%s must be at least %s%s", b.Field(), b.Param(), unit)
+	case "len":
+		return fmt.Sprintf("%s must have %s%s", b.Field(), b.Param(), unit)
+	case "oneof":
+		return b.Field() + " must be one of: " + strings.ReplaceAll(b.Param(), " ", ", ")
 	}
-
-	for _, pattern := range encodedPatterns {
-		if strings.Contains(lowerStr, pattern) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validateNoSQLi checks for common SQL injection patterns
-func validateNoSQLi(fl validator.FieldLevel) bool {
-	str := fl.Field().String()
-	if str == "" {
-		return true
-	}
-
-	// Common SQL injection patterns
-	sqlPatterns := []string{
-		`'`,
-		`"`,
-		`--`,
-		`;`,
-		`/*`,
-		`*/`,
-		`xp_`,
-		`sp_`,
-		`exec`,
-		`execute`,
-		`union.*select`,
-		`insert.*into`,
-		`delete.*from`,
-		`drop.*table`,
-		`update.*set`,
-	}
-
-	lowerStr := strings.ToLower(str)
-	for _, pattern := range sqlPatterns {
-		matched, _ := regexp.MatchString(pattern, lowerStr)
-		if matched {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validateSafePath ensures no path traversal attempts
-func validateSafePath(fl validator.FieldLevel) bool {
-	str := fl.Field().String()
-	if str == "" {
-		return true
-	}
-
-	// Path traversal patterns
-	dangerousPatterns := []string{
-		"..",
-		"./",
-		"~/",
-		"\\",
-		"%2e%2e",
-		"%252e",
-		"..%2f",
-		"..%5c",
-	}
-
-	lowerStr := strings.ToLower(str)
-	for _, pattern := range dangerousPatterns {
-		if strings.Contains(lowerStr, pattern) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validateAlphaNumUnicode allows alphanumeric characters, spaces, and common punctuation
-func validateAlphaNumUnicode(fl validator.FieldLevel) bool {
-	str := fl.Field().String()
-	if str == "" {
-		return true
-	}
-
-	// Allow letters (any language), numbers, spaces, and common punctuation
-	pattern := `^[\p{L}\p{N}\s\-_.,!?@#&()'"]+$`
-	matched, err := regexp.MatchString(pattern, str)
-	if err != nil {
-		return false
-	}
-
-	return matched
+	return b.Field() + " is not valid"
 }
 
 // ValidateContentType checks if content type is in allowed list

@@ -19,7 +19,8 @@ var ErrGone = errors.New("the message or its destination no longer exists")
 // Store keeps the queue. Several servers can share one: Claim gives each
 // message to a single worker.
 type Store interface {
-	// Claim leases up to n messages that are due, leaving out the given customers.
+	// Claim leases up to n messages that are due, leaving out the given customers
+	// and those whose sending is paused.
 	Claim(n int, except []uuid.UUID) ([]models.Forward, error)
 	// Open reads what to send and where, or returns ErrGone.
 	Open(f models.Forward) (models.FormDestination, Target, Message, error)
@@ -48,7 +49,8 @@ func (s postgresStore) Claim(n int, except []uuid.UUID) ([]models.Forward, error
 		args = append(args, except)
 	}
 	err := s.db.Raw(`UPDATE forwards SET locked_until = ? WHERE id IN (
-		SELECT id FROM forwards WHERE run_at <= ? AND (locked_until IS NULL OR locked_until < ?) `+skip+`
+		SELECT id FROM forwards WHERE run_at <= ? AND (locked_until IS NULL OR locked_until < ?)
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.paused_at IS NOT NULL) `+skip+`
 		ORDER BY run_at LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING *`, append(args, n)...).Scan(&out).Error
 	return out, err
 }

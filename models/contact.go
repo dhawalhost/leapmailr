@@ -58,27 +58,27 @@ func (cl *ContactList) BeforeCreate(tx *gorm.DB) error {
 type CreateContactRequest struct {
 	Email    string            `json:"email" binding:"required,email,max=255"`
 	Name     string            `json:"name,omitempty" binding:"omitempty,max=255"`
-	Phone    string            `json:"phone,omitempty" binding:"omitempty,max=50,numeric"`
+	Phone    string            `json:"phone,omitempty" binding:"omitempty,max=50"`
 	Company  string            `json:"company,omitempty" binding:"omitempty,max=255"`
-	Source   string            `json:"source,omitempty" binding:"omitempty,max=100,alphanumunicode"`
+	Source   string            `json:"source,omitempty" binding:"omitempty,max=100"`
 	Metadata map[string]string `json:"metadata,omitempty"`
-	Tags     []string          `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50,alphanumunicode"`
+	Tags     []string          `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50"`
 }
 
 // UpdateContactRequest represents a request to update a contact
 type UpdateContactRequest struct {
 	Name         string            `json:"name,omitempty" binding:"omitempty,max=255"`
-	Phone        string            `json:"phone,omitempty" binding:"omitempty,max=50,numeric"`
+	Phone        string            `json:"phone,omitempty" binding:"omitempty,max=50"`
 	Company      string            `json:"company,omitempty" binding:"omitempty,max=255"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
-	Tags         []string          `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50,alphanumunicode"`
+	Tags         []string          `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50"`
 	IsSubscribed *bool             `json:"is_subscribed,omitempty"`
 }
 
 // ImportContactsRequest represents a bulk import request
 type ImportContactsRequest struct {
-	Contacts []CreateContactRequest `json:"contacts" binding:"required,min=1,max=10000,dive"`
-	Source   string                 `json:"source,omitempty" binding:"omitempty,max=100,alphanumunicode"`
+	Contacts []CreateContactRequest `json:"contacts" binding:"required,min=1,max=10000"`
+	Source   string                 `json:"source,omitempty" binding:"omitempty,max=100"`
 }
 
 // ContactResponse represents the API response for a contact

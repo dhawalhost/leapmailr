@@ -47,7 +47,7 @@ workloads:
 
     image:
       repository: ghcr.io/dhawalhost/leapmailr
-      tag: "v0.8.1"
+      tag: "v0.9.0"
       pullPolicy: IfNotPresent
 
     containerPort: 8080
@@ -95,6 +95,8 @@ workloads:
       CONTACT_MAIL: contact@dhawalhost.com
       LOGO_URL: https://leapmailr.dhawalhost.com/assets/logo.png
       RATE_LIMIT: "300"
+      SENDING_LIMITS: "true"  # strangers can sign up here
+      # ADMIN_EMAILS is set in the Argo CD application, which is private.
 
     # DB_PASSWORD, JWT_SECRET, ENCRYPTION_KEY and SYSTEM_SMTP_URL
     envFrom:

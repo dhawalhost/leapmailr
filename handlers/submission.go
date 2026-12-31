@@ -108,7 +108,12 @@ func ListAlertsHandler(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "unread": unread, "email": !user.AlertsOff})
+	allowance, err := service.NewLimitService().Allowance(user.ID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "unread": unread, "email": !user.AlertsOff, "account": allowance, "admin": service.IsAdmin(user)})
 }
 
 // DismissAlertHandler closes an alert

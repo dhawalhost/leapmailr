@@ -83,6 +83,8 @@ func (s *AlertService) announce(a models.Alert) {
 		n.link, n.button = appURL()+"/dashboard/forms", "See your forms"
 	case models.AlertSender:
 		n.link, n.button = appURL()+"/dashboard/settings/domains", "See your domains"
+	case models.AlertAccount:
+		n.link, n.button = appURL()+"/dashboard", "Open LeapMailr"
 	}
 	if s.email(a, n) {
 		s.db.Model(&models.Alert{}).Where("id = ?", a.ID).Update("emailed_at", time.Now())
@@ -133,7 +135,8 @@ func (s *AlertService) Open(userID uuid.UUID) ([]models.Alert, error) {
 		(kind = 'provider' AND EXISTS (SELECT 1 FROM email_services p WHERE p.id = target_id AND p.status <> 'inactive')) OR
 		(kind = 'form' AND EXISTS (SELECT 1 FROM forms f WHERE f.id = target_id)) OR
 		(kind = 'forward' AND EXISTS (SELECT 1 FROM form_destinations d WHERE d.id = target_id)) OR
-		(kind = 'sender' AND EXISTS (SELECT 1 FROM sender_domains d WHERE d.id = target_id)))`, userID).Order("created_at DESC").Limit(20).Find(&alerts).Error
+		(kind = 'sender' AND EXISTS (SELECT 1 FROM sender_domains d WHERE d.id = target_id)) OR
+		(kind = 'account' AND EXISTS (SELECT 1 FROM users u WHERE u.id = target_id AND u.paused_at IS NOT NULL)))`, userID).Order("created_at DESC").Limit(20).Find(&alerts).Error
 	return alerts, err
 }
 
