@@ -279,7 +279,12 @@ func (s *TemplateService) Preview(req models.TemplatePreviewRequest) (message.Co
 	}
 	r, err := message.Render(c, req.Data)
 	if err != nil {
-		return r, templateProblem(err)
+		p := templateProblem(err)
+		// Go reports a missing {{end}} on the last line, which helps nobody.
+		if strings.Contains(err.Error(), "unexpected EOF") {
+			p.Line = unclosedLine(map[string]string{"subject": c.Subject, "html": c.HTML, "text": c.Text}[p.Part])
+		}
+		return r, p
 	}
 	return r, nil
 }
@@ -304,6 +309,24 @@ func templateProblem(err error) *models.TemplateProblem {
 		}
 	}
 	return p
+}
+
+var blockAction = regexp.MustCompile(`\{\{-?\s*(if|range|with|block|define|end)\b`)
+
+// unclosedLine finds the line of the last {{if}} or {{range}} without an {{end}}.
+func unclosedLine(src string) int {
+	var open []int
+	for _, m := range blockAction.FindAllStringSubmatchIndex(src, -1) {
+		if src[m[2]:m[3]] != "end" {
+			open = append(open, m[0])
+		} else if len(open) > 0 {
+			open = open[:len(open)-1]
+		}
+	}
+	if len(open) == 0 {
+		return 0
+	}
+	return strings.Count(src[:open[len(open)-1]], "\n") + 1
 }
 
 var callError = regexp.MustCompile(`(?s)^<.*?>: (?:error calling \w+: )?`)

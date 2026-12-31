@@ -340,6 +340,9 @@ func TestDriveBackupAndRestore(t *testing.T) {
 	app := newOtherApp(t, nil)
 	a.do(t, 201, "POST", "/api/v1/forms/"+form["id"].(string)+"/destinations", M{"kind": "webhook", "name": "CRM", "address": app.URL + "/restored-hook"})
 
+	a.do(t, 200, "PUT", "/api/v1/templates/"+tmpl, M{"design": M{"version": 1}, "sample_data": M{"name": "Asha"}})
+	a.do(t, 200, "PUT", "/api/v1/projects/"+project, M{"brand": M{"accent": "#0a6b45"}})
+
 	a.do(t, 409, "POST", "/api/v1/backups", nil)
 	if to, _ := trip(t, &a, "/api/v1/backups/connect", person("d", "owner@gmail.com", true)); to != "/dashboard/settings/backups?done=1" {
 		t.Fatal(to)
@@ -377,6 +380,9 @@ func TestDriveBackupAndRestore(t *testing.T) {
 		if r[k] != v {
 			t.Fatalf("%s: got %v, want %v (%v)", k, r[k], v, r)
 		}
+	}
+	if n := count(t, "SELECT count(*) FROM templates t JOIN projects p ON p.user_id = t.user_id WHERE t.id = $1 AND p.id = $2 AND t.design IS NOT NULL AND t.sample_data IS NOT NULL AND p.brand IS NOT NULL", tmpl, project); n != 1 {
+		t.Fatal("the design or the look was lost")
 	}
 	if n := count(t, "SELECT count(*) FROM auto_reply_configs WHERE user_id = $1 AND NOT is_active AND email_service_id = $2", a.id, svc); n != 1 {
 		t.Fatal("the auto-reply came back turned on or without its provider")

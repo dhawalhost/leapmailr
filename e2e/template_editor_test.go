@@ -57,8 +57,8 @@ func TestTemplatePreview(t *testing.T) {
 	if out["subject"] != "Hi <A>" || out["html"] != "<p>&lt;A&gt;<b>x</b><b>y</b></p>" || out["text"] != "<A>" {
 		t.Fatal(out)
 	}
-	problem := a.do(t, 200, "POST", preview, M{"html_content": "<p>\n{{range .items}}\n</p>"})["problem"].(M)
-	if problem["part"] != "html" || !strings.Contains(problem["message"].(string), "{{end}}") {
+	problem := a.do(t, 200, "POST", preview, M{"html_content": "<p>\n{{range .items}}\n{{if .a}}{{else}}{{end}}</p>\n\n"})["problem"].(M)
+	if problem["part"] != "html" || problem["line"] != 2.0 || !strings.Contains(problem["message"].(string), "{{end}}") {
 		t.Fatal(problem)
 	}
 	a.do(t, 200, "POST", preview, M{})
