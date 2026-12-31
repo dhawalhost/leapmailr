@@ -115,7 +115,8 @@ func (s *FormService) submissions(userID uuid.UUID, f SubmissionFilter) *gorm.DB
 	if f.Search != "" {
 		// Search the answers, not the names of the fields or JSON escapes.
 		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Search) + "%"
-		q = q.Where("EXISTS (SELECT 1 FROM jsonb_each_text(s.fields) v WHERE v.value ILIKE ?)", like)
+		q = q.Where(`EXISTS (SELECT 1 FROM jsonb_each_text(s.fields) v WHERE v.value ILIKE ?)
+			OR EXISTS (SELECT 1 FROM submission_replies r WHERE r.submission_id = s.id AND r.body ILIKE ?)`, like, like)
 	}
 	return q
 }
@@ -129,7 +130,7 @@ func (s *FormService) Submissions(userID uuid.UUID, f SubmissionFilter) ([]Submi
 		return nil, 0, err
 	}
 	rows := []SubmissionRow{}
-	err := s.submissions(userID, f).Select(submissionColumns).Order("s.created_at DESC, s.id").Limit(f.Limit).Offset(f.Offset).Scan(&rows).Error
+	err := s.submissions(userID, f).Select(submissionColumns).Order("GREATEST(s.created_at, s.answered_at) DESC, s.id").Limit(f.Limit).Offset(f.Offset).Scan(&rows).Error
 	if err != nil {
 		return nil, 0, err
 	}

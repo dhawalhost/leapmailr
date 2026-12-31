@@ -190,6 +190,43 @@ paths:
       responses:
         "204": {description: "Done."}
         "400": {$ref: "#/components/responses/Invalid"}
+  /submissions/{id}/replies:
+    get:
+      tags: [Messages]
+      operationId: listReplies
+      summary: Read a conversation
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The emails after the message, oldest first.
+          content:
+            application/json:
+              example: {replies: [{id: 8d14…, from_visitor: false, email: asha@example.com, body: "Yes, every Monday.", email_status: sent, created_at: "2026-12-30T12:10:00Z"}]}
+        "404": {$ref: "#/components/responses/Missing"}
+    post:
+      tags: [Messages]
+      operationId: replyToMessage
+      summary: Reply to a message
+      description: Emails an answer to the person, with their message below it.
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: {type: string, description: "Plain text, up to 20,000 characters."}
+            example: {body: "Yes, every Monday."}
+      responses:
+        "202":
+          description: The reply is on the queue.
+          content:
+            application/json:
+              example: {status: queued}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
   /templates:
     get:
       tags: [Templates]

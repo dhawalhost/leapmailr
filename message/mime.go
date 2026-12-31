@@ -27,6 +27,7 @@ type Message struct {
 	MessageID           string
 	UnsubscribeURL      string
 	Attachments         []models.EmailAttachment
+	References          []string // the emails this one answers, oldest first
 }
 
 func cleanHeader(s string) string { return strings.TrimSpace(lineBreaks.Replace(s)) }
@@ -48,6 +49,10 @@ func Build(m Message) ([]byte, error) {
 	header("Subject", mime.QEncoding.Encode("utf-8", cleanHeader(m.Subject)))
 	header("Date", time.Now().Format(time.RFC1123Z))
 	header("Message-ID", "<"+m.MessageID+">")
+	if n := len(m.References); n > 0 {
+		header("In-Reply-To", "<"+m.References[n-1]+">")
+		header("References", "<"+strings.Join(m.References, ">\r\n <")+">")
+	}
 	if m.UnsubscribeURL != "" {
 		header("List-Unsubscribe", "<"+m.UnsubscribeURL+">")
 		header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")

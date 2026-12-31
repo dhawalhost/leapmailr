@@ -321,7 +321,7 @@ func (q *Queue) deliver(job models.EmailJob, email models.EmailLog, payload Payl
 	}
 	data, err := message.Build(message.Message{FromEmail: from, FromName: name, ToEmail: email.ToEmail, ToName: email.ToName,
 		ReplyTo: replyTo, Subject: email.Subject, HTML: payload.HTML, Text: payload.Text, MessageID: email.MessageID,
-		UnsubscribeURL: payload.UnsubscribeURL, Attachments: payload.Attachments})
+		UnsubscribeURL: payload.UnsubscribeURL, Attachments: payload.Attachments, References: payload.References})
 	if err != nil {
 		return from, name, &provider.Error{Outcome: provider.Rejected, Stage: "message", Err: err}
 	}

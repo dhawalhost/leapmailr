@@ -22,7 +22,7 @@ func ContentTypeValidator() gin.HandlerFunc {
 			return
 		}
 
-		if c.Request.ContentLength == 0 || isPublicForm(c.Request.URL.Path) || strings.HasPrefix(c.Request.URL.Path, "/api/v1/unsubscribe/") {
+		if c.Request.ContentLength == 0 || isPublicForm(c.Request.URL.Path) || c.Request.URL.Path == inboundPath || strings.HasPrefix(c.Request.URL.Path, "/api/v1/unsubscribe/") {
 			c.Next()
 			return
 		}
