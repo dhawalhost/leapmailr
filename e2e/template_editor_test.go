@@ -101,7 +101,11 @@ func TestProjectBrand(t *testing.T) {
 	if !strings.Contains(string(raw), `"brand":{"accent":"#0a6b45"}`) || !strings.Contains(string(raw), "Shop 2") {
 		t.Fatal(string(raw))
 	}
+	a.do(t, 200, "PUT", url, M{"brand": M{}}) // asked, and skipped
+	if raw, _ := json.Marshal(a.do(t, 200, "GET", url, nil)); !strings.Contains(string(raw), `"brand":{}`) {
+		t.Fatal(string(raw))
+	}
 	a.do(t, 400, "PUT", url, M{"brand": "green"})
-	a.do(t, 400, "PUT", url, M{"brand": M{"x": strings.Repeat("x", 9000)}})
+	a.do(t, 400, "PUT", url, M{"brand": M{"x": strings.Repeat("x", 40_000)}})
 	b.do(t, 404, "PUT", url, M{"brand": M{}})
 }

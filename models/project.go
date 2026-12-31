@@ -16,7 +16,7 @@ type Project struct {
 	Description string          `json:"description"`
 	IsDefault   bool            `json:"is_default" gorm:"default:false;index"`
 	Color       string          `json:"color" gorm:"default:'#3b82f6'"`    // Hex color for UI
-	Brand       json.RawMessage `json:"brand,omitempty" gorm:"type:jsonb"` // logo, colors and font for the visual editor
+	Brand       json.RawMessage `json:"brand,omitempty" gorm:"type:jsonb"` // logos, colors and font that new templates start with
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt  `json:"deleted_at,omitempty" gorm:"index"`

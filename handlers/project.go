@@ -30,7 +30,7 @@ type UpdateProjectRequest struct {
 	Description string          `json:"description"`
 	Color       string          `json:"color"`
 	IsDefault   *bool           `json:"is_default"`
-	Brand       json.RawMessage `json:"brand" binding:"max=8192"`
+	Brand       json.RawMessage `json:"brand" binding:"max=32768"`
 }
 
 // CreateProject handles POST /api/v1/projects
