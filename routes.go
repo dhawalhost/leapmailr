@@ -104,6 +104,7 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 			{
 				google.GET("", handlers.GoogleStatusHandler)
 				google.POST("/link", handlers.GoogleLinkHandler)
+				google.POST("/gmail", handlers.GmailConnectHandler)
 				google.POST("/confirm", handlers.GoogleConfirmHandler)
 				google.DELETE("/link", handlers.GoogleUnlinkHandler)
 			}

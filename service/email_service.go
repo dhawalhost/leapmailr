@@ -186,6 +186,9 @@ func (s *EmailServiceManager) UpdateEmailService(serviceID uuid.UUID, req models
 		service.ReplyToEmail = req.ReplyToEmail
 	}
 
+	if req.Configuration != nil && service.Provider == provider.Gmail {
+		return nil, invalid("connect Gmail again to change its login")
+	}
 	if req.Configuration != nil {
 		// Validate configuration
 		if err := s.validateConfiguration(service.Provider, req.Configuration); err != nil {
@@ -242,12 +245,19 @@ func (s *EmailServiceManager) UpdateEmailService(serviceID uuid.UUID, req models
 
 // DeleteEmailService deletes an email service
 func (s *EmailServiceManager) DeleteEmailService(serviceID, userID uuid.UUID) error {
+	var svc models.EmailService
+	s.db.Take(&svc, "id = ? AND user_id = ?", serviceID, userID) // nothing is deleted below if it isn't there
 	result := s.db.Where("id = ? AND user_id = ?", serviceID, userID).Delete(&models.EmailService{})
 	if result.Error != nil {
 		return fmt.Errorf("failed to delete email service: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
 		return missing("email service")
+	}
+	if svc.Provider == provider.Gmail {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		disconnectGmail(ctx, s.db, svc)
 	}
 	return nil
 }
@@ -395,7 +405,7 @@ func (s *EmailServiceManager) toResponse(service *models.EmailService) *models.E
 		// A failed lookup only hides the hint. Sending checks again.
 		response.SenderProblem, _ = NewSenderService().Refused(service.FromEmail, *service, *service.UserID)
 	}
-	if service.WebhookToken != "" {
+	if service.WebhookToken != "" && service.Provider != provider.Gmail {
 		kind := "generic"
 		host := provider.Host(service.Provider, service.Configuration)
 		for _, p := range []string{"sendgrid", "mailgun"} {
@@ -520,6 +530,11 @@ func (s *EmailServiceManager) createConfigPreview(provider string, config map[st
 		}
 		preview["access_key"] = "***"
 
+	case "gmail":
+		if email, ok := config["email"].(string); ok {
+			preview["account"] = email
+		}
+
 	case "postmark", "resend":
 		if fromEmail, ok := config["from_email"].(string); ok {
 			preview["from_email"] = fromEmail
@@ -546,6 +561,8 @@ func (s *EmailServiceManager) validateConfiguration(kind string, config map[stri
 		err = validateRequiredFields(config, []string{"host", "port"})
 	} else {
 		switch kind {
+		case provider.Gmail:
+			err = validateRequiredFields(config, []string{"refresh_token", "email"})
 		case "smtp":
 			err = validateRequiredFields(config, []string{"host", "port"})
 		case "sendgrid", "resend":
