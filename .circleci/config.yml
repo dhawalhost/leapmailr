@@ -100,6 +100,14 @@ jobs:
           paths:
             - /go/pkg/mod
 
+  sdk_test:
+    executor: node
+    steps:
+      - checkout
+      - run:
+          name: Test the JavaScript package
+          command: cd sdk/javascript && npm test
+
   backend_release:
     executor: node
     steps:
@@ -203,6 +211,10 @@ workflows:
   pr:
     jobs:
       - backend_test:
+          filters:
+            branches:
+              ignore: main
+      - sdk_test:
           filters:
             branches:
               ignore: main

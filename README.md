@@ -64,7 +64,18 @@ The API answers `202` with an `email_id`. `GET /api/v1/emails/{id}` returns the 
 | `unconfirmed` | May have been delivered. Not retried, to avoid a duplicate |
 | `canceled` | Canceled before sending |
 
-Useful fields for `/email/send`: `service_id`, `schedule_at`, `attachments`, `reply_to`, `enable_tracking` and `include_unsubscribe`. Use `/email/send-bulk` with `recipients` for up to 1,000 people at a time.
+Leave out `template_id` to send your own `subject` with `html`, `text` or both. Use `/email/send-bulk` for up to 1,000 people at a time.
+
+[The documentation](https://leapmailr.dhawalhost.com/docs) lists every public call. It is built from [openapi.yaml](handlers/openapi.yaml), which the server also returns at `/api/v1/openapi.json`. The tests call every example in it.
+
+JavaScript programs can use the [leapmailr package](sdk/javascript):
+
+```js
+import { LeapMailr } from 'leapmailr';
+
+const mail = new LeapMailr(process.env.LEAPMAILR_KEY);
+await mail.send({ to: 'customer@example.com', template: 'TEMPLATE_ID', data: { name: 'Asha' } });
+```
 
 ## Sender domains
 

@@ -377,7 +377,7 @@ await sendEmail('contact-form', {
 ## 📚 Documentation Links
 
 - [Implementation Summary](./IMPLEMENTATION_SUMMARY.md)
-- [API Reference](./API_REFERENCE.md)
+- [API documentation](https://leapmailr.dhawalhost.com/docs)
 - [Migration Guide](./MIGRATION_GUIDE.md)
 - [Feature Roadmap](./FEATURE_ROADMAP.md)
 - [Complete Review](./COMPLETE_REVIEW.md)

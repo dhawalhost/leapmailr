@@ -71,6 +71,8 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 			auth.POST("/google/mfa", handlers.GoogleMFAHandler)
 		}
 
+		api.GET("/openapi.json", handlers.OpenAPIHandler)
+
 		// EmailJS-compatible routes (with authentication)
 		api.POST("/email/send", handlers.AuthMiddleware(), handlers.SendEmailHandler)
 		api.POST("/email/send-form", handlers.SendFormHandler) // EmailJS compatibility - uses API key
