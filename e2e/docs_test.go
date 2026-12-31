@@ -50,8 +50,11 @@ func readSpec(t *testing.T) (spec struct {
 func TestDocumentedExamplesWork(t *testing.T) {
 	a := newAccount(t)
 	svc := a.service(t, good.port, nil)
-	form, path := a.form(t, nil)
-	must(t, 200, "POST", path, M{"name": "Asha", "email": "asha@example.com", "message": "Hi"})
+	form, path := a.form(t, M{"accept_files": true})
+	if code, body := submit(t, path, map[string]string{"name": "Asha", "email": "asha@example.com", "message": "Hi"}, upload{"file", "notes.txt", "x"}); code != 200 {
+		t.Fatal(code, body)
+	}
+	file := a.inbox(t, "")[0].(M)["files"].([]any)[0].(M)["id"].(string)
 	template := a.tmpl(t, "<p>x</p>", nil)
 	email := a.send(t, M{"template_id": template, "service_id": svc["id"], "to_email": "customer@example.com"})
 	a.wait(t, email, "sent")
@@ -66,7 +69,7 @@ func TestDocumentedExamplesWork(t *testing.T) {
 
 	run := func(method, path string, op operation) {
 		id := map[string]string{"Emails": email, "Templates": template, "Contacts": contact, "Messages": a.inbox(t, "")[0].(M)["id"].(string), "Blocked addresses": blocked}[op.Tags[0]]
-		url := "/api/v1" + strings.NewReplacer("{id}", id, "{key}", strings.TrimPrefix(formPath(t, form), "/api/v1/f/")).Replace(path)
+		url := "/api/v1" + strings.NewReplacer("{id}", id, "{file}", file, "{key}", strings.TrimPrefix(formPath(t, form), "/api/v1/f/")).Replace(path)
 		if op.OperationID == "cancelEmail" {
 			later := a.send(t, M{"template_id": template, "to_email": "later@example.com", "schedule_at": "2099-01-01T00:00:00Z"})
 			url = "/api/v1/emails/" + later + "/cancel"

@@ -135,6 +135,16 @@ Create a form in the dashboard and point your HTML at it:
 
 The form key is safe to publish. It can only submit to that form, and visitors can't choose who receives the email.
 
+### Files
+
+Turn on "Let people attach files" in a form, and add `enctype="multipart/form-data"` and a file field to your HTML. The dashboard's HTML has both. A message can have 5 files and 10 MB together.
+
+Pictures, PDF, Word, Excel, PowerPoint, text, audio and video are accepted. The content has to match the name. Programs, web pages, archives and documents with macros are refused. The email to you lists the names, and the files stay in the inbox, where only you can download them.
+
+To check files for viruses, run [ClamAV](https://www.clamav.net) and set `CLAMAV_ADDRESS`, for example `clamav:3310`. The Helm chart can run it for you with `clamav.enabled`. A file can be downloaded once it passed, and one with a virus is deleted. Without a scanner, files are marked as not checked.
+
+Files are stored in Postgres, up to 100 MB for each account and `FILES_TOTAL_MB` for the server. The nightly database backup leaves out what is in them.
+
 ### Send messages to Slack, Discord or your own server
 
 Add up to five apps to a form in the dashboard, under Forms. Each message is saved in the inbox first and then sent to every app. If an app doesn't answer, LeapMailr tries again for about five hours, shows an alert, and lets you send the message again from the inbox. Slack and Discord use their incoming webhook addresses.

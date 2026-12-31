@@ -47,7 +47,7 @@ workloads:
 
     image:
       repository: ghcr.io/dhawalhost/leapmailr
-      tag: "v0.12.0"
+      tag: "v0.13.0"
       pullPolicy: IfNotPresent
 
     containerPort: 8080
@@ -158,3 +158,13 @@ postgres:
       # Keys CLIENT_ID, CLIENT_SECRET and TOKEN, loaded into Vault with:
       # scripts/vault-load.py backup
       vaultEntry: leapmailr-backup
+
+# Checks files that people send through forms for viruses. It needs about 1.5 GB
+# of memory. When you turn it on, also set CLAMAV_ADDRESS: leapmailr-clamav:3310
+# for the backend. Without it, files are marked as not checked.
+clamav:
+  enabled: false
+  image: clamav/clamav:stable
+  resources:
+    requests: {cpu: 50m, memory: 1500Mi}
+    limits: {memory: 2500Mi}
