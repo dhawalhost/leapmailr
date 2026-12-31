@@ -1,5 +1,8 @@
 # Multi-stage build for LeapMailr Backend
-FROM golang:1.26-alpine AS builder
+# Go builds for other chips by itself, so this stage always runs on the build
+# machine's own chip. Emulating another one is many times slower.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
+ARG TARGETOS TARGETARCH
 
 # Install build dependencies (sorted alphanumerically)
 RUN apk add --no-cache ca-certificates git tzdata
@@ -17,7 +20,7 @@ RUN go mod download
 COPY . .
 
 # Build the application
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o leapmailr .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-w -s" -o leapmailr .
 
 # Final stage - minimal runtime image
 FROM alpine:latest
