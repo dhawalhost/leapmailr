@@ -27,6 +27,8 @@ Form messages for other apps take a second, smaller path: `service` saves the me
 | `provider` | Talk to one email provider | The queue and the database |
 | `message` | Turn a template and its values into a finished email | Everything else |
 | `erasure` | Delete everything that belongs to an account | Everything else |
+| `inbound` | Read an email someone sent back: the words, without the quote | Accounts, the database |
+| `files` | Decide which files a form accepts, and ask the virus scanner | Accounts, the database |
 | `sender` | Say which addresses a domain or a login proves, and read DNS | Accounts, the queue |
 | `netguard` | Keep customer-chosen addresses away from our own network | Everything else |
 | `models` | The tables | Everything else |
@@ -50,8 +52,10 @@ Imports only go down this list. `service/background.go` is the one place where d
 - **Lease.** A worker holds a job for five minutes. If the server dies, another worker picks it up. If it died while handing the email over, the email becomes `unconfirmed` instead of being sent twice.
 - **Circuit breaker** (`gokit/circuitbreaker`). A provider that fails three times in a row goes to the back of the line for a minute, so emails don't wait for it to time out. With no other provider it is still tried.
 - **Bulkhead** (`gokit/bulkhead`). One customer can use at most four in five workers, so a slow provider of theirs doesn't hold up everyone else.
+- **Quota.** `service/limits.go` refuses emails over an account's daily limit before they are queued. A paused account keeps its queue: `Claim` skips its jobs until someone resumes it.
 - **Retry with growing delays**, and a rate limit for each provider.
 - **One error type** (`gokit/errors`). A service returns `invalid(...)` or `missing(...)` with a message for the customer. `respondError` turns it into an answer. Any other error is logged, and the customer only sees "Something went wrong".
+- **Request rules.** `binding` tags on request types are checked by `utils.RequestValidator`, which names the field that is wrong.
 - **Masked logs** (`gokit/logger`). Fields named like passwords, tokens and keys are hidden.
 
 ## Not needed yet

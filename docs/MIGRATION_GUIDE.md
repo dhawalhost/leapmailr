@@ -588,7 +588,7 @@ ab -n 1000 -c 10 \
 
 ### Documentation
 - `/docs/IMPLEMENTATION_SUMMARY.md` - Feature overview
-- `/docs/API_REFERENCE.md` - Complete API docs
+- https://leapmailr.dhawalhost.com/docs - API docs
 - `/docs/FEATURE_ROADMAP.md` - Feature status
 - `/docs/ARCHITECTURE.md` - System architecture
 

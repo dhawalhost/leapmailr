@@ -38,7 +38,7 @@ func run() error {
 	if conf.EnvMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-	binding.Validator = &validatorAdapter{validator: utils.NewCustomValidator().Validator}
+	binding.Validator = utils.NewRequestValidator()
 
 	logger := logging.InitLogger()
 	defer func() { _ = logger.Sync() }() // fails on a terminal, which is harmless

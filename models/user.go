@@ -22,6 +22,13 @@ type User struct {
 	// AlertsOff stops emails about providers and forms that stopped delivering.
 	AlertsOff bool `json:"-" gorm:"not null;default:false"`
 
+	// PausedAt is set while the account may not send. The reason is shown to them.
+	PausedAt     *time.Time `json:"-" gorm:"index"`
+	PausedReason string     `json:"-" gorm:"not null;default:''"`
+	ResumedAt    *time.Time `json:"-"`
+	// DailyLimit replaces the usual limit. 0 means none.
+	DailyLimit *int `json:"-"`
+
 	// GoogleSub is Google's permanent ID of the linked Google account.
 	GoogleSub *string `json:"-" gorm:"uniqueIndex"`
 
@@ -151,15 +158,15 @@ type PasswordHistory struct {
 // LoginRequest represents login credentials
 type LoginRequest struct {
 	Email    string `json:"email" binding:"required,email,max=255"`
-	Password string `json:"password" binding:"required,min=12,max=128"`
+	Password string `json:"password" binding:"required,max=128"`
 }
 
 // RegisterRequest represents registration data
 type RegisterRequest struct {
 	Email     string `json:"email" binding:"required,email,max=255"`
-	Password  string `json:"password" binding:"required,min=12,max=128"`
-	FirstName string `json:"first_name" binding:"required,max=100,alphanumunicode"`
-	LastName  string `json:"last_name" binding:"required,max=100,alphanumunicode"`
+	Password  string `json:"password" binding:"required,max=128"`
+	FirstName string `json:"first_name" binding:"required,max=100"`
+	LastName  string `json:"last_name" binding:"required,max=100"`
 }
 
 // AuthResponse represents authentication response
@@ -175,38 +182,11 @@ type RefreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
 }
 
-// CreateAPIKeyRequest represents API key creation request
-type CreateAPIKeyRequest struct {
-	Name        string     `json:"name" binding:"required,max=100,alphanumunicode"`
-	Permissions []string   `json:"permissions" binding:"max=20,dive,oneof=read write admin email template contact"`
-	ExpiresAt   *time.Time `json:"expires_at"`
-}
-
-// UpdateUserRequest represents user update request
-type UpdateUserRequest struct {
-	FirstName string `json:"first_name" binding:"omitempty,max=100,alphanumunicode"`
-	LastName  string `json:"last_name" binding:"omitempty,max=100,alphanumunicode"`
-	Email     string `json:"email" binding:"omitempty,email,max=255"`
-}
-
-// ChangePasswordRequest represents password change request
-type ChangePasswordRequest struct {
-	CurrentPassword string `json:"current_password" binding:"required,min=12,max=128"`
-	NewPassword     string `json:"new_password" binding:"required,min=12,max=128"`
-}
-
-// InviteUserRequest represents user invitation request
-type InviteUserRequest struct {
-	Email          string    `json:"email" binding:"required,email,max=255"`
-	Role           string    `json:"role" binding:"required,oneof=admin member viewer"`
-	OrganizationID uuid.UUID `json:"organization_id" binding:"required,uuid"`
-}
-
 // MFA Models (GAP-SEC-001)
 
 // MFASetupRequest represents MFA setup initiation request
 type MFASetupRequest struct {
-	Password string `json:"password" binding:"required,min=12,max=128"`
+	Password string `json:"password" binding:"required,max=128"`
 }
 
 // MFASetupResponse represents MFA setup response with QR code data
@@ -224,26 +204,26 @@ type MFAVerifySetupRequest struct {
 // MFALoginRequest represents login with MFA code
 type MFALoginRequest struct {
 	Email    string `json:"email" binding:"required,email,max=255"`
-	Password string `json:"password" binding:"required,min=12,max=128"`
+	Password string `json:"password" binding:"required,max=128"`
 	Code     string `json:"code" binding:"required,len=6,numeric"`
 }
 
 // MFABackupCodeRequest represents login with backup code
 type MFABackupCodeRequest struct {
 	Email      string `json:"email" binding:"required,email,max=255"`
-	Password   string `json:"password" binding:"required,min=12,max=128"`
-	BackupCode string `json:"backup_code" binding:"required,len=8,alphanum"`
+	Password   string `json:"password" binding:"required,max=128"`
+	BackupCode string `json:"backup_code" binding:"required"`
 }
 
 // MFADisableRequest represents MFA disable request
 type MFADisableRequest struct {
-	Password string `json:"password" binding:"required,min=12,max=128"`
+	Password string `json:"password" binding:"required,max=128"`
 	Code     string `json:"code" binding:"required,len=6,numeric"`
 }
 
 // MFARegenerateBackupCodesRequest represents backup code regeneration request
 type MFARegenerateBackupCodesRequest struct {
-	Password string `json:"password" binding:"required,min=12,max=128"`
+	Password string `json:"password" binding:"required,max=128"`
 	Code     string `json:"code" binding:"required,len=6,numeric"`
 }
 

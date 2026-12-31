@@ -71,6 +71,8 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 			auth.POST("/google/mfa", handlers.GoogleMFAHandler)
 		}
 
+		api.GET("/openapi.json", handlers.OpenAPIHandler)
+
 		// EmailJS-compatible routes (with authentication)
 		api.POST("/email/send", handlers.AuthMiddleware(), handlers.SendEmailHandler)
 		api.POST("/email/send-form", handlers.SendFormHandler) // EmailJS compatibility - uses API key
@@ -83,6 +85,9 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 
 		// Delivery events; the secret token identifies the email service
 		api.POST("/webhooks/:provider/:token", handlers.WebhookHandler)
+
+		// Emails that people send back, handed over by the mail server
+		api.POST("/inbound", handlers.InboundHandler)
 
 		// Protected routes (require authentication)
 		protected := api.Group("/", handlers.AuthMiddleware())
@@ -99,6 +104,7 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 			{
 				google.GET("", handlers.GoogleStatusHandler)
 				google.POST("/link", handlers.GoogleLinkHandler)
+				google.POST("/gmail", handlers.GmailConnectHandler)
 				google.POST("/confirm", handlers.GoogleConfirmHandler)
 				google.DELETE("/link", handlers.GoogleUnlinkHandler)
 			}
@@ -213,7 +219,19 @@ func newRouter(conf *config.AppConfig, nrApp *newrelic.Application) (*gin.Engine
 				submissions.GET("/export", handlers.ExportSubmissionsHandler)
 				submissions.PATCH("", handlers.ChangeSubmissionsHandler)
 				submissions.POST("/:id/send", handlers.ResendSubmissionHandler)
+				submissions.GET("/:id/files/:file", handlers.DownloadFileHandler)
+				submissions.GET("/:id/replies", handlers.ListRepliesHandler)
+				submissions.POST("/:id/replies", handlers.ReplyHandler)
 				submissions.POST("/:id/forward", handlers.ResendForwardsHandler)
+			}
+
+			// For the people who run this server
+			accounts := protected.Group("/accounts", handlers.RequireSession(), handlers.RequireAdmin())
+			{
+				accounts.GET("", handlers.ListAccountsHandler)
+				accounts.POST("/:id/pause", handlers.PauseAccountHandler)
+				accounts.POST("/:id/resume", handlers.ResumeAccountHandler)
+				accounts.PUT("/:id/limit", handlers.SetAccountLimitHandler)
 			}
 
 			// Domains the account can send from

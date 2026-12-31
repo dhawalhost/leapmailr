@@ -78,6 +78,9 @@ func (s *WebhookTrackingService) ProcessWebhookEvent(svc *models.EmailService, e
 		if err := s.db.Model(&emailLog).Updates(updates).Error; err != nil {
 			return fmt.Errorf("failed to update email log: %w", err)
 		}
+		if s := updates["status"]; emailLog.UserID != nil && (s == "bounced" || updates["complained_at"] != nil) {
+			NewLimitService().judge(*emailLog.UserID)
+		}
 	}
 	return nil
 }
@@ -159,6 +162,7 @@ func (s *WebhookTrackingService) handleClickedEvent(updates map[string]interface
 func (s *WebhookTrackingService) handleComplaintEvent(updates map[string]interface{}) {
 	updates["status"] = "failed"
 	updates["error_message"] = "Marked as spam"
+	updates["complained_at"] = time.Now()
 }
 
 // handleSuppressionEvents stops future sends after a permanent bounce, a

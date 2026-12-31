@@ -18,7 +18,7 @@ import (
 const maxSavedSubmissions = 20000
 
 // save stores a submission and what still has to go to other apps. It returns false when the account's inbox is full.
-func (s *FormService) save(sub *models.FormSubmission) (bool, error) {
+func (s *FormService) save(sub *models.FormSubmission, uploads []Upload) (bool, error) {
 	var kept int64
 	if err := s.db.Model(&models.FormSubmission{}).Where(queryUserID, sub.UserID).Count(&kept).Error; err != nil {
 		return false, err
@@ -28,6 +28,9 @@ func (s *FormService) save(sub *models.FormSubmission) (bool, error) {
 	}
 	return true, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(sub).Error; err != nil {
+			return err
+		}
+		if err := saveFiles(tx, sub, uploads); err != nil {
 			return err
 		}
 		return queueForwards(tx, sub)
@@ -61,6 +64,9 @@ func (s *FormService) sendCopy(f models.Form, sub *models.FormSubmission, params
 
 func (s *FormService) queueCopy(f models.Form, sub *models.FormSubmission, params map[string]interface{}, emailID uuid.UUID) (*models.EmailService, error) {
 	emails := NewEmailService()
+	if err := s.nameFiles(sub.ID, params); err != nil {
+		return nil, err
+	}
 	t := formTemplate(params)
 	if f.TemplateID != nil {
 		var err error
@@ -95,7 +101,8 @@ type SubmissionRow struct {
 	EmailStatus string `json:"email_status"`
 	EmailError  string `json:"email_error"`
 
-	Forwards []ForwardRow `json:"forwards" gorm:"-"`
+	Forwards []ForwardRow            `json:"forwards" gorm:"-"`
+	Files    []models.SubmissionFile `json:"files" gorm:"-"`
 }
 
 func (s *FormService) submissions(userID uuid.UUID, f SubmissionFilter) *gorm.DB {
@@ -115,7 +122,8 @@ func (s *FormService) submissions(userID uuid.UUID, f SubmissionFilter) *gorm.DB
 	if f.Search != "" {
 		// Search the answers, not the names of the fields or JSON escapes.
 		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Search) + "%"
-		q = q.Where("EXISTS (SELECT 1 FROM jsonb_each_text(s.fields) v WHERE v.value ILIKE ?)", like)
+		q = q.Where(`EXISTS (SELECT 1 FROM jsonb_each_text(s.fields) v WHERE v.value ILIKE ?)
+			OR EXISTS (SELECT 1 FROM submission_replies r WHERE r.submission_id = s.id AND r.body ILIKE ?)`, like, like)
 	}
 	return q
 }
@@ -129,8 +137,11 @@ func (s *FormService) Submissions(userID uuid.UUID, f SubmissionFilter) ([]Submi
 		return nil, 0, err
 	}
 	rows := []SubmissionRow{}
-	err := s.submissions(userID, f).Select(submissionColumns).Order("s.created_at DESC, s.id").Limit(f.Limit).Offset(f.Offset).Scan(&rows).Error
+	err := s.submissions(userID, f).Select(submissionColumns).Order("GREATEST(s.created_at, s.answered_at) DESC, s.id").Limit(f.Limit).Offset(f.Offset).Scan(&rows).Error
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := s.addFiles(rows); err != nil {
 		return nil, 0, err
 	}
 	return rows, total, s.addForwards(rows)

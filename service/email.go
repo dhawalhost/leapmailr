@@ -65,6 +65,7 @@ type draft struct {
 	userID              uuid.UUID
 	template            models.Template
 	templateID          *uuid.UUID
+	asIs                bool // the content has no variables to fill in
 	service             models.EmailService
 	subject             string
 	params              map[string]interface{}
@@ -72,6 +73,7 @@ type draft struct {
 	fromEmail, fromName string
 	replyTo             string
 	attachments         []models.EmailAttachment
+	references          []string
 	tracking            bool
 	unsubscribe         bool
 	runAt               *time.Time
@@ -102,9 +104,12 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 
 	c := content(d.template)
 	c.Subject = firstNonEmpty(d.subject, c.Subject)
-	r, err := message.Render(c, params)
-	if err != nil {
-		return nil, invalid("template error in %v", err)
+	r := message.Clean(c)
+	if !d.asIs {
+		var err error
+		if r, err = message.Render(c, params); err != nil {
+			return nil, invalid("template error in %v", err)
+		}
 	}
 
 	now := time.Now()
@@ -121,6 +126,9 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 	} else if why != "" {
 		return nil, invalid("%s", why)
 	}
+	if err := NewLimitService().Check(d.userID, 1); err != nil {
+		return nil, err
+	}
 	email := &models.EmailLog{
 		ID: id, UserID: &d.userID, TemplateID: d.templateID, ServiceID: &d.service.ID,
 		FromEmail: fromEmail,
@@ -133,7 +141,7 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 		email.ScheduledAt = &runAt
 	}
 
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(email).Error; err != nil {
 			return err
 		}
@@ -147,7 +155,7 @@ func (s *EmailService) enqueue(d draft) (*models.EmailLog, error) {
 		}
 		payload, err := delivery.Payload{HTML: html, Text: r.Text,
 			ReplyTo:        firstNonEmpty(d.replyTo, d.template.ReplyToEmail),
-			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments,
+			UnsubscribeURL: unsubscribeURL, Attachments: d.attachments, References: d.references,
 			FixedFrom: d.fromEmail != "" || d.template.FromEmail != ""}.Seal()
 		if err != nil {
 			return err
@@ -172,6 +180,24 @@ func (s *EmailService) byIdempotencyKey(key string, userID uuid.UUID) *models.Em
 	return &e
 }
 
+// contentOf returns the template to send, or the caller's own content in the
+// shape of one. The ID is nil for own content, which is sent as it is.
+func (s *EmailService) contentOf(req models.EmailRequest, userID uuid.UUID) (t models.Template, id *uuid.UUID, err error) {
+	own := req.HTML != "" || req.Text != ""
+	switch {
+	case req.TemplateID == uuid.Nil && !own:
+		return t, nil, invalid("template_id is required, or subject with html or text")
+	case req.TemplateID != uuid.Nil && own:
+		return t, nil, invalid("send template_id or your own html and text, not both")
+	case own && strings.TrimSpace(req.Subject) == "":
+		return t, nil, invalid("subject is required")
+	case own:
+		return models.Template{HTMLContent: req.HTML, TextContent: req.Text}, nil, nil
+	}
+	t, err = s.template(req.TemplateID, userID)
+	return t, &t.ID, err
+}
+
 // SendEmail queues one email. Repeating a call with the same idempotency key
 // returns the first email instead of sending another.
 func (s *EmailService) SendEmail(req models.EmailRequest, userID uuid.UUID) (*models.EmailLog, error) {
@@ -185,7 +211,7 @@ func (s *EmailService) SendEmail(req models.EmailRequest, userID uuid.UUID) (*mo
 	if suppressed {
 		return nil, invalid("%s is on the suppression list (%s)", req.ToEmail, why.Reason)
 	}
-	t, err := s.template(req.TemplateID, userID)
+	t, templateID, err := s.contentOf(req, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +219,7 @@ func (s *EmailService) SendEmail(req models.EmailRequest, userID uuid.UUID) (*mo
 	if err != nil {
 		return nil, err
 	}
-	email, err := s.enqueue(draft{userID: userID, template: t, templateID: &t.ID, service: svc, subject: req.Subject,
+	email, err := s.enqueue(draft{userID: userID, template: t, templateID: templateID, asIs: templateID == nil, service: svc, subject: req.Subject,
 		params: req.TemplateParams, toEmail: req.ToEmail, toName: req.ToName, fromEmail: req.FromEmail, fromName: req.FromName,
 		replyTo: req.ReplyTo, attachments: req.Attachments, tracking: req.EnableTracking, unsubscribe: req.IncludeUnsubscribe,
 		runAt: req.ScheduleAt, idempotencyKey: req.IdempotencyKey})
@@ -281,6 +307,9 @@ func (s *EmailService) SendBulkEmail(req models.BulkEmailRequest, userID uuid.UU
 		return nil, err
 	} else if why != "" {
 		return nil, invalid("%s", why)
+	}
+	if err := NewLimitService().Check(userID, len(req.Recipients)); err != nil {
+		return nil, err
 	}
 	res := &BulkResult{BatchID: uuid.New(), Skipped: []SkippedRecipient{}}
 	seen := make(map[string]bool, len(req.Recipients))

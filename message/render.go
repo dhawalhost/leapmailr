@@ -92,6 +92,12 @@ func renderHTML(src string, params map[string]interface{}) (string, error) {
 // Content is the part of an email that a template describes.
 type Content struct{ Subject, HTML, Text string }
 
+// Clean prepares content that isn't a template.
+func Clean(c Content) Content {
+	c.Subject = cleanHeader(c.Subject)
+	return c
+}
+
 // Render fills in a template. Variables without a value become empty.
 func Render(t Content, params map[string]interface{}) (Content, error) {
 	var out Content

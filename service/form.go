@@ -88,7 +88,7 @@ func (s *FormService) apply(f *models.Form, req models.FormRequest) error {
 	}
 	f.ProjectID, f.Name, f.ToEmail = req.ProjectID, req.Name, req.ToEmail
 	f.TemplateID, f.ServiceID, f.CaptchaConfigID = req.TemplateID, req.ServiceID, req.CaptchaConfigID
-	f.AllowedDomains, f.CollectContacts = domains, req.CollectContacts
+	f.AllowedDomains, f.CollectContacts, f.AcceptFiles = domains, req.CollectContacts, req.AcceptFiles
 	f.IsActive = req.IsActive == nil || *req.IsActive
 	if req.KeepDays != nil {
 		f.KeepDays = req.KeepDays
@@ -173,7 +173,7 @@ func originAllowed(allowed []string, origin string) bool {
 
 // Submit emails a form submission to the form's owner. The visitor controls
 // the field values only: never the recipient, sender, template or subject line.
-func (s *FormService) Submit(key, origin string, fields map[string]interface{}) error {
+func (s *FormService) Submit(key, origin string, fields map[string]interface{}, uploads []Upload) error {
 	var f models.Form
 	if err := s.db.Where("form_key = ? AND is_active", key).Take(&f).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -207,7 +207,14 @@ func (s *FormService) Submit(key, origin string, fields map[string]interface{}) 
 		}
 	}
 
-	params, err := cleanFields(fields)
+	if len(uploads) > 0 && !f.AcceptFiles {
+		return invalid("this form doesn't accept files")
+	}
+	uploads, err := checkFiles(uploads)
+	if err != nil {
+		return err
+	}
+	params, err := cleanFields(fields, len(uploads) > 0)
 	if err != nil {
 		return err
 	}
@@ -235,10 +242,14 @@ func (s *FormService) Submit(key, origin string, fields map[string]interface{}) 
 	}
 	sub := models.FormSubmission{ID: uuid.New(), UserID: f.UserID, FormID: f.ID, Fields: raw, Email: visitor,
 		Name: truncate(text("name", "from_name", "full_name"), 255)}
-	saved, err := s.save(&sub)
+	saved, err := s.save(&sub, uploads)
 	if err != nil {
 		return err
 	}
+	if !saved && len(uploads) > 0 {
+		return invalid("this form can't take files at the moment. Please send your message without them")
+	}
+	wakeScanner()
 	if saved {
 		wakeForwards()
 	} else {
@@ -273,7 +284,7 @@ func truncate(s string, n int) string {
 
 var internalFields = map[string]bool{"_gotcha": true, "captcha_token": true, "g-recaptcha-response": true, "h-captcha-response": true}
 
-func cleanFields(fields map[string]interface{}) (map[string]interface{}, error) {
+func cleanFields(fields map[string]interface{}, files bool) (map[string]interface{}, error) {
 	if len(fields) > maxFormFields {
 		return nil, invalid("too many fields")
 	}
@@ -302,7 +313,7 @@ func cleanFields(fields map[string]interface{}) (map[string]interface{}, error) 
 			return nil, invalid("%s must be text, a number or true/false", k)
 		}
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && !files {
 		return nil, invalid("the form is empty")
 	}
 	return out, nil

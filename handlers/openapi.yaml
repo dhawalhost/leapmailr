@@ -1,0 +1,562 @@
+openapi: 3.1.0
+info:
+  title: LeapMailr API
+  version: "1"
+  description: Send emails through your own providers, and read the messages people send through your forms.
+servers:
+  - url: https://api.leapmailr.dhawalhost.com/api/v1
+security:
+  - key: []
+tags:
+  - name: Emails
+  - name: Forms
+    description: Forms are for browser code. A form key is safe to publish, because it can only send to that form.
+  - name: Messages
+    description: What people sent through your forms.
+  - name: Templates
+  - name: Contacts
+  - name: Blocked addresses
+    description: Addresses that LeapMailr never sends to. Bounces, spam reports and unsubscribes are added by themselves.
+paths:
+  /email/send:
+    post:
+      tags: [Emails]
+      operationId: sendEmail
+      summary: Send an email
+      description: Puts one email on the queue and answers straight away. Give a template, or your own subject with html, text or both.
+      x-key: send
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EmailRequest"}
+            example: {template_id: 5f0c…, to_email: customer@example.com, template_params: {name: Asha}}
+      responses:
+        "202":
+          description: The email is on the queue.
+          content:
+            application/json:
+              example: {status: success, data: {email_id: 9b1e…, status: queued}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "403": {$ref: "#/components/responses/Paused"}
+        "429": {$ref: "#/components/responses/TooMany"}
+  /email/send-bulk:
+    post:
+      tags: [Emails]
+      operationId: sendBulkEmail
+      summary: Send to many people
+      description: Queues a separate email for each person, up to 1,000 at a time. People you can't send to are listed in the answer and don't stop the others.
+      x-key: send
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BulkEmailRequest"}
+            example:
+              template_id: 5f0c…
+              default_params: {shop: Fern and Kiln}
+              recipients:
+                - {email: asha@example.com, template_params: {name: Asha}}
+                - {email: leo@example.com, template_params: {name: Leo}}
+      responses:
+        "202":
+          description: The emails are on the queue.
+          content:
+            application/json:
+              example: {status: success, data: {batch_id: 71aa…, total_emails: 1, email_ids: [9b1e…], skipped: [{email: leo@example.com, reason: "suppressed: unsubscribe"}]}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "403": {$ref: "#/components/responses/Paused"}
+        "429": {$ref: "#/components/responses/TooMany"}
+  /emails:
+    get:
+      tags: [Emails]
+      operationId: listEmails
+      summary: List emails
+      parameters:
+        - {name: status, in: query, schema: {type: string}, description: "For example sent or failed."}
+        - {name: search, in: query, schema: {type: string}, description: "Part of an address or subject."}
+        - {name: batch_id, in: query, schema: {type: string}, description: "Only emails from one bulk send."}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Newest first.
+          content:
+            application/json:
+              example: {status: success, total: 1, data: [{id: 9b1e…, to_email: customer@example.com, subject: Your order, status: delivered, created_at: "2026-12-30T12:00:00Z"}]}
+  /emails/{id}:
+    get:
+      tags: [Emails]
+      operationId: getEmail
+      summary: Get an email
+      description: Returns the status and every attempt, with the provider and its answer.
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The email.
+          content:
+            application/json:
+              example: {status: success, data: {id: 9b1e…, to_email: customer@example.com, status: failed, error_message: "550 No such user", attempts: [{attempt: 1, provider: smtp, outcome: sent}]}}
+        "404": {$ref: "#/components/responses/Missing"}
+  /emails/{id}/cancel:
+    post:
+      tags: [Emails]
+      operationId: cancelEmail
+      summary: Cancel an email
+      description: Works while the email is scheduled or waiting.
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: It won't be sent.
+          content:
+            application/json:
+              example: {status: success, message: Email canceled}
+        "400": {$ref: "#/components/responses/Invalid"}
+  /f/{key}:
+    post:
+      tags: [Forms]
+      operationId: submitForm
+      summary: Send a form message
+      description: Needs no API key. Accepts JSON or an ordinary HTML form. Every field is saved, up to 50 of them. Put the visitor's address in email, so that replies reach them. If the form accepts files, send multipart/form-data with up to 5 files and 10 MB together.
+      security: []
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string}, description: "The form key."}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: {type: string, description: "The visitor's address."}
+                name: {type: string, description: "The visitor's name."}
+                captcha_token: {type: string, description: "Needed if the form has a CAPTCHA."}
+                _gotcha: {type: string, description: "Leave it empty and hide it. Bots fill it in, and their messages are ignored."}
+            example: {name: Asha, email: asha@example.com, message: "Do you ship to Goa?"}
+      responses:
+        "200":
+          description: The message is saved.
+          content:
+            application/json:
+              example: {status: success}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
+        "429": {$ref: "#/components/responses/TooMany"}
+  /forms:
+    get:
+      tags: [Forms]
+      operationId: listForms
+      summary: List forms
+      responses:
+        "200":
+          description: Your forms, with their keys.
+          content:
+            application/json:
+              example: {forms: [{id: c41d…, name: Contact page, form_key: form_…, to_email: hello@example.com, is_active: true, submission_count: 42}]}
+  /submissions:
+    get:
+      tags: [Messages]
+      operationId: listMessages
+      summary: List form messages
+      parameters:
+        - {name: form_id, in: query, schema: {type: string}, description: "Only messages from one form."}
+        - {name: view, in: query, schema: {type: string, enum: [unread, spam]}, description: "Leave it out for everything that isn't spam."}
+        - {name: search, in: query, schema: {type: string}, description: "Words in any field."}
+        - {name: limit, in: query, schema: {type: integer, default: 25, maximum: 100}}
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Newest first.
+          content:
+            application/json:
+              example: {total: 1, submissions: [{id: 3c7a…, form_id: c41d…, name: Asha, email: asha@example.com, fields: {message: "Do you ship to Goa?"}, files: [{id: 77b0…, name: sketch.pdf, size: 48213, status: clean}], read_at: null, created_at: "2026-12-30T12:00:00Z"}]}
+    patch:
+      tags: [Messages]
+      operationId: changeMessages
+      summary: Mark or delete messages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, action]
+              properties:
+                ids: {type: array, items: {type: string}, description: "Up to 100 message IDs."}
+                action: {type: string, enum: [read, unread, spam, not_spam, delete]}
+            example: {ids: [3c7a…], action: read}
+      responses:
+        "204": {description: "Done."}
+        "400": {$ref: "#/components/responses/Invalid"}
+  /submissions/{id}/files/{file}:
+    get:
+      tags: [Messages]
+      operationId: downloadFile
+      summary: Download a file
+      description: Files are listed with their message. A file that is still waiting for the virus check, or didn't pass it, can't be downloaded.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - {name: file, in: path, required: true, schema: {type: string}, description: The file's ID.}
+      responses:
+        "200": {description: The file.}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
+  /submissions/{id}/replies:
+    get:
+      tags: [Messages]
+      operationId: listReplies
+      summary: Read a conversation
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The emails after the message, oldest first.
+          content:
+            application/json:
+              example: {replies: [{id: 8d14…, from_visitor: false, email: asha@example.com, body: "Yes, every Monday.", email_status: sent, created_at: "2026-12-30T12:10:00Z"}]}
+        "404": {$ref: "#/components/responses/Missing"}
+    post:
+      tags: [Messages]
+      operationId: replyToMessage
+      summary: Reply to a message
+      description: Emails an answer to the person, with their message below it.
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: {type: string, description: "Plain text, up to 20,000 characters."}
+            example: {body: "Yes, every Monday."}
+      responses:
+        "202":
+          description: The reply is on the queue.
+          content:
+            application/json:
+              example: {status: queued}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
+  /templates:
+    get:
+      tags: [Templates]
+      operationId: listTemplates
+      summary: List templates
+      parameters:
+        - {name: name, in: query, schema: {type: string}, description: "Part of the name."}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Your templates.
+          content:
+            application/json:
+              example: {status: success, count: 1, data: [{id: 5f0c…, name: Order confirmation, subject: "Thanks, {{name}}"}]}
+    post:
+      tags: [Templates]
+      operationId: createTemplate
+      summary: Create a template
+      description: 'Write {{name}} where a value goes. Values are escaped in HTML. {{range .items}} and {{end}} repeat a part for each item in a list.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateTemplateRequest"}
+            example: {name: Order confirmation, subject: "Thanks, {{name}}", html_content: "<p>Order {{order}} is on its way.</p>"}
+      responses:
+        "201":
+          description: The new template.
+          content:
+            application/json:
+              example: {status: success, data: {id: 5f0c…, name: Order confirmation, version: 1}}
+        "400": {$ref: "#/components/responses/Invalid"}
+  /templates/{id}:
+    get:
+      tags: [Templates]
+      operationId: getTemplate
+      summary: Get a template
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The template with its content.
+          content:
+            application/json:
+              example: {status: success, data: {id: 5f0c…, name: Order confirmation, html_content: "<p>…</p>", version: 3}}
+        "404": {$ref: "#/components/responses/Missing"}
+    put:
+      tags: [Templates]
+      operationId: updateTemplate
+      summary: Change a template
+      description: Send only what changes. The earlier version is kept.
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateTemplateRequest"}
+            example: {subject: "Your order, {{name}}"}
+      responses:
+        "200":
+          description: The changed template.
+          content:
+            application/json:
+              example: {status: success, data: {id: 5f0c…, version: 4}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "404": {$ref: "#/components/responses/Missing"}
+    delete:
+      tags: [Templates]
+      operationId: deleteTemplate
+      summary: Delete a template
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              example: {status: success}
+        "404": {$ref: "#/components/responses/Missing"}
+  /contacts:
+    get:
+      tags: [Contacts]
+      operationId: listContacts
+      summary: List contacts
+      parameters:
+        - {name: search, in: query, schema: {type: string}, description: "Part of a name, address or company."}
+        - {name: subscribed, in: query, schema: {type: boolean}}
+        - {name: tags, in: query, schema: {type: string}, description: "One or more tags with commas between them."}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Your contacts.
+          content:
+            application/json:
+              example: {total: 1, limit: 50, offset: 0, contacts: [{id: e20f…, email: asha@example.com, name: Asha, tags: [vip], is_subscribed: true}]}
+    post:
+      tags: [Contacts]
+      operationId: createContact
+      summary: Add a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateContactRequest"}
+            example: {email: asha@example.com, name: Asha, tags: [vip]}
+      responses:
+        "201":
+          description: The new contact.
+          content:
+            application/json:
+              example: {id: e20f…, email: asha@example.com, name: Asha, tags: [vip], is_subscribed: true}
+        "400": {$ref: "#/components/responses/Invalid"}
+  /contacts/{id}:
+    get:
+      tags: [Contacts]
+      operationId: getContact
+      summary: Get a contact
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The contact.
+          content:
+            application/json:
+              example: {id: e20f…, email: asha@example.com, name: Asha}
+        "404": {$ref: "#/components/responses/Missing"}
+    put:
+      tags: [Contacts]
+      operationId: updateContact
+      summary: Change a contact
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateContactRequest"}
+            example: {tags: [vip, wholesale]}
+      responses:
+        "200":
+          description: Changed.
+          content:
+            application/json:
+              example: {message: contact updated successfully}
+        "404": {$ref: "#/components/responses/Missing"}
+    delete:
+      tags: [Contacts]
+      operationId: deleteContact
+      summary: Delete a contact
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              example: {message: contact deleted successfully}
+        "404": {$ref: "#/components/responses/Missing"}
+  /suppressions:
+    get:
+      tags: [Blocked addresses]
+      operationId: listSuppressions
+      summary: List blocked addresses
+      parameters:
+        - {name: reason, in: query, schema: {type: string, enum: [bounce, complaint, unsubscribe, manual]}}
+        - {name: search, in: query, schema: {type: string}, description: "Part of the address."}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Blocked addresses.
+          content:
+            application/json:
+              example: {total: 1, suppressions: [{id: a07b…, email: leo@example.com, reason: unsubscribe, created_at: "2026-12-30T12:00:00Z"}]}
+    post:
+      tags: [Blocked addresses]
+      operationId: createSuppression
+      summary: Block an address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateSuppressionRequest"}
+            example: {email: leo@example.com, reason: manual}
+      responses:
+        "201":
+          description: The address is blocked.
+          content:
+            application/json:
+              example: {id: a07b…, email: leo@example.com, reason: manual, source: api}
+        "400": {$ref: "#/components/responses/Invalid"}
+  /suppressions/{id}:
+    delete:
+      tags: [Blocked addresses]
+      operationId: deleteSuppression
+      summary: Unblock an address
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: You can send to it again.
+          content:
+            application/json:
+              example: {message: Email removed from suppression list}
+        "404": {$ref: "#/components/responses/Missing"}
+components:
+  securitySchemes:
+    key: {type: http, scheme: bearer, description: "An API key that starts with sk_live_"}
+  parameters:
+    ID: {name: id, in: path, required: true, schema: {type: string}}
+    Limit: {name: limit, in: query, schema: {type: integer, maximum: 1000}, description: "How many to return."}
+    Offset: {name: offset, in: query, schema: {type: integer, default: 0}, description: "How many to skip."}
+    IdempotencyKey: {name: Idempotency-Key, in: header, schema: {type: string, maxLength: 255}, description: "Your own name for this email, such as order-1234. If you repeat the call with the same one, no second email is sent."}
+  responses:
+    Invalid:
+      description: Something in the request is wrong. The error says what.
+      content: {application/json: {example: {error: to_email must be an email address}}}
+    Missing:
+      description: It doesn't exist, or belongs to another account.
+      content: {application/json: {example: {error: Not found}}}
+    Paused:
+      description: Sending is paused for the account, or the key isn't allowed to do this.
+      content: {application/json: {example: {error: Sending from this account is paused.}}}
+    TooMany:
+      description: Too many requests, or the account's limit for 24 hours is used up.
+      content: {application/json: {example: {error: API key rate limit exceeded}}}
+  schemas:
+    EmailRequest:
+      type: object
+      required: [to_email]
+      properties:
+        to_email: {type: string, description: "Who gets the email."}
+        to_name: {type: string}
+        template_id: {type: string, description: "The template to use. Leave it out to send your own html and text."}
+        template_params: {type: object, description: "Values for the variables in the template."}
+        subject: {type: string, description: "Replaces the template's subject. Required without a template."}
+        html: {type: string, description: "Your own HTML. It is sent as it is."}
+        text: {type: string, description: "Your own plain text. It is sent as it is."}
+        service_id: {type: string, description: "The provider to use. Your main provider if you leave it out."}
+        from_email: {type: string, description: "Must be an address you can send from."}
+        from_name: {type: string}
+        reply_to: {type: string}
+        schedule_at: {type: string, description: "When to send it, such as 2027-01-15T09:00:00Z."}
+        attachments: {type: array, items: {$ref: "#/components/schemas/EmailAttachment"}, description: "Up to 10 files and 10 MB together."}
+        enable_tracking: {type: boolean, description: "Record opens and clicks."}
+        include_unsubscribe: {type: boolean, description: "Add an unsubscribe button in mail apps."}
+    EmailAttachment:
+      type: object
+      required: [filename, content]
+      properties:
+        filename: {type: string}
+        content: {type: string, description: "The file in base64."}
+        content_type: {type: string, description: "Such as application/pdf."}
+    EmailRecipient:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string}
+        name: {type: string}
+        template_params: {type: object, description: "Values for this person. They replace the default ones."}
+    BulkEmailRequest:
+      type: object
+      required: [template_id, recipients]
+      properties:
+        template_id: {type: string}
+        recipients: {type: array, items: {$ref: "#/components/schemas/EmailRecipient"}, description: "1 to 1,000 people."}
+        default_params: {type: object, description: "Values that are the same for everyone."}
+        subject: {type: string, description: "Replaces the template's subject."}
+        service_id: {type: string}
+        from_email: {type: string}
+        from_name: {type: string}
+        schedule_at: {type: string}
+        enable_tracking: {type: boolean}
+        include_unsubscribe: {type: boolean, default: true}
+    CreateTemplateRequest:
+      type: object
+      required: [name, subject]
+      properties:
+        name: {type: string}
+        subject: {type: string}
+        html_content: {type: string, description: "At least one of html_content and text_content is needed."}
+        text_content: {type: string}
+        description: {type: string}
+        project_id: {type: string}
+        from_email: {type: string}
+        from_name: {type: string}
+        reply_to_email: {type: string}
+    UpdateTemplateRequest:
+      type: object
+      properties:
+        name: {type: string}
+        subject: {type: string}
+        html_content: {type: string}
+        text_content: {type: string}
+        description: {type: string}
+        is_active: {type: boolean}
+        from_email: {type: string}
+        from_name: {type: string}
+        reply_to_email: {type: string}
+    CreateContactRequest:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string}
+        name: {type: string}
+        phone: {type: string}
+        company: {type: string}
+        tags: {type: array, items: {type: string}, description: "Up to 20."}
+        metadata: {type: object, description: "Anything else you want to keep."}
+    UpdateContactRequest:
+      type: object
+      properties:
+        name: {type: string}
+        phone: {type: string}
+        company: {type: string}
+        tags: {type: array, items: {type: string}}
+        metadata: {type: object}
+        is_subscribed: {type: boolean}
+    CreateSuppressionRequest:
+      type: object
+      required: [email, reason]
+      properties:
+        email: {type: string}
+        reason: {type: string, enum: [bounce, complaint, unsubscribe, manual]}

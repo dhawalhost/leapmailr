@@ -64,7 +64,18 @@ The API answers `202` with an `email_id`. `GET /api/v1/emails/{id}` returns the 
 | `unconfirmed` | May have been delivered. Not retried, to avoid a duplicate |
 | `canceled` | Canceled before sending |
 
-Useful fields for `/email/send`: `service_id`, `schedule_at`, `attachments`, `reply_to`, `enable_tracking` and `include_unsubscribe`. Use `/email/send-bulk` with `recipients` for up to 1,000 people at a time.
+Leave out `template_id` to send your own `subject` with `html`, `text` or both. Use `/email/send-bulk` for up to 1,000 people at a time.
+
+[The documentation](https://leapmailr.dhawalhost.com/docs) lists every public call. It is built from [openapi.yaml](handlers/openapi.yaml), which the server also returns at `/api/v1/openapi.json`. The tests call every example in it.
+
+JavaScript programs can use the [leapmailr package](sdk/javascript):
+
+```js
+import { LeapMailr } from 'leapmailr';
+
+const mail = new LeapMailr(process.env.LEAPMAILR_KEY);
+await mail.send({ to: 'customer@example.com', template: 'TEMPLATE_ID', data: { name: 'Asha' } });
+```
 
 ## Sender domains
 
@@ -82,6 +93,12 @@ Nobody can verify a shared domain like `gmail.com`. An address there works only 
 
 Domains are looked up with the server's DNS settings. Set `DNS_SERVER`, for example `1.1.1.1:53`, to use another one.
 
+## Accounts and limits
+
+If strangers can sign up to your server, set `SENDING_LIMITS=true`. A new account can then send 100 emails in 24 hours. That grows to 500, 2,500 and 10,000 as its emails go out on more days without bouncing. An account is paused when more than 10% of its last week's emails bounce, or when several people report them as spam. Emails that are waiting are kept.
+
+Put your own address in `ADMIN_EMAILS` to get an Accounts page, where you can look at accounts, pause or resume them and give one its own limit. It shows counts, never the content of emails.
+
 ## Google
 
 Customers can sign in with Google and save a daily backup of their setup to their own Google Drive. Both stay hidden until you set this up:
@@ -90,6 +107,16 @@ Customers can sign in with Google and save a daily backup of their setup to thei
 2. Add the scopes `openid`, `userinfo.email`, `userinfo.profile` and `drive.file`.
 3. Create a client of type Web application with the redirect URI `https://your-api.example.com/api/v1/auth/google/callback`.
 4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and check that `BASE_URL` and `APP_URL` are right.
+
+### Gmail with a button
+
+Customers can always add Gmail with an app password. To let them connect it with a button instead:
+
+1. Enable the Gmail API in the same Google Cloud project and add the scope `gmail.send` under Data access. It can send and never read.
+2. Submit the app for verification. Google treats this scope as sensitive, so it asks for a reason and a short video of the feature. It does not need a security assessment.
+3. When it is approved, set `GMAIL_SENDING=true`.
+
+Until then only verified addresses in `ADMIN_EMAILS` see the button. That is enough to try it and to record the video. Google shows them a warning that the app isn't verified.
 
 A backup holds projects, providers, templates, forms, auto-replies and CAPTCHA settings. Provider logins in it are encrypted with `ENCRYPTION_KEY`, so they can only be restored on the same server.
 
@@ -107,6 +134,16 @@ Create a form in the dashboard and point your HTML at it:
 ```
 
 The form key is safe to publish. It can only submit to that form, and visitors can't choose who receives the email.
+
+### Files
+
+Turn on "Let people attach files" in a form, and add `enctype="multipart/form-data"` and a file field to your HTML. The dashboard's HTML has both. A message can have 5 files and 10 MB together.
+
+Pictures, PDF, Word, Excel, PowerPoint, text, audio and video are accepted. The content has to match the name. Programs, web pages, archives and documents with macros are refused. The email to you lists the names, and the files stay in the inbox, where only you can download them.
+
+To check files for viruses, run [ClamAV](https://www.clamav.net) and set `CLAMAV_ADDRESS`, for example `clamav:3310`. The Helm chart can run it for you with `clamav.enabled`. A file can be downloaded once it passed, and one with a virus is deleted. Without a scanner, files are marked as not checked.
+
+Files are stored in Postgres, up to 100 MB for each account and `FILES_TOTAL_MB` for the server. The nightly database backup leaves out what is in them.
 
 ### Send messages to Slack, Discord or your own server
 
@@ -129,6 +166,19 @@ A web address gets a `POST` with this JSON:
 Answer with any 2xx status within 10 seconds. A message can arrive twice if your answer gets lost, so remember the `Idempotency-Key` header, which stays the same.
 
 To check that a request is from LeapMailr, compute HMAC-SHA256 over `X-Webhook-Timestamp`, a dot and the raw body, using the signing secret shown when you added the address. Compare it with `X-Webhook-Signature`, which is `sha256=` and the result in hex. Go programs can use `VerifySignature` from `gokit/webhook`.
+
+### Reply from the inbox
+
+Answer a form message in the dashboard and the visitor gets a normal email from your provider. Their answer goes to the address of the form.
+
+To show answers in the same conversation, the server has to receive email. Any mail server can hand it over by posting the raw email to `/api/v1/inbound`. With a domain on Cloudflare it is free:
+
+1. Pick a subdomain that gets no other mail, such as `in.example.com`. Add it in Cloudflare under Email Routing, Settings, Subdomains, and turn on subaddressing there.
+2. Make up a long secret. Set `INBOUND_SECRET` to it and `INBOUND_DOMAIN` to the subdomain on the LeapMailr server.
+3. In `deployment/cloudflare-inbound`, set `LEAPMAILR_URL`, run `npx wrangler deploy`, and give the worker the same secret with `npx wrangler secret put INBOUND_SECRET`.
+4. In Email Routing, add a rule for `reply@in.example.com` that sends to the worker.
+
+Each conversation has its own signed address, so nobody can write into someone else's. Out-of-office answers are ignored, and files are not kept.
 
 ## Delivery events
 

@@ -26,10 +26,12 @@ const (
 	GoogleConfirm = "confirm" // before deleting an account
 	GoogleLink    = "link"
 	GoogleDrive   = "drive"
+	GoogleGmail   = "gmail"
 )
 
 const (
 	driveScope    = "https://www.googleapis.com/auth/drive.file" // only the files LeapMailr creates
+	gmailScope    = "https://www.googleapis.com/auth/gmail.send" // send, but never read
 	googleTripMax = 10 * time.Minute
 )
 
@@ -70,22 +72,23 @@ func googleRedirect() string {
 // GoogleTrip is kept in an encrypted cookie while someone is on Google's page,
 // so the answer only counts in the browser that asked.
 type GoogleTrip struct {
-	Purpose  string    `json:"purpose"`
-	UserID   uuid.UUID `json:"user_id"`
-	State    string    `json:"state"`
-	Verifier string    `json:"verifier"`
-	Expires  time.Time `json:"expires"`
+	Purpose  string     `json:"purpose"`
+	UserID   uuid.UUID  `json:"user_id"`
+	Project  *uuid.UUID `json:"project,omitempty"` // where a new provider goes
+	State    string     `json:"state"`
+	Verifier string     `json:"verifier"`
+	Expires  time.Time  `json:"expires"`
 }
 
 const tripPrefix = "google-trip:"
 
 // StartGoogle returns Google's address to open and the cookie to set first.
-func StartGoogle(purpose string, userID uuid.UUID) (address, cookie string, err error) {
+func StartGoogle(trip GoogleTrip) (address, cookie string, err error) {
 	id, _, err := googleClient()
 	if err != nil {
 		return "", "", err
 	}
-	trip := GoogleTrip{Purpose: purpose, UserID: userID, Expires: time.Now().Add(googleTripMax)}
+	trip.Expires = time.Now().Add(googleTripMax)
 	for _, field := range []*string{&trip.State, &trip.Verifier} {
 		if *field, err = generateRandomKey(32); err != nil {
 			return "", "", err
@@ -108,8 +111,8 @@ func StartGoogle(purpose string, userID uuid.UUID) (address, cookie string, err 
 		"state": {trip.State}, "prompt": {"select_account"},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}
-	if purpose == GoogleDrive {
-		q.Set("scope", "openid email "+driveScope)
+	if scope := map[string]string{GoogleDrive: "openid email " + driveScope, GoogleGmail: "openid email profile " + gmailScope}[trip.Purpose]; scope != "" {
+		q.Set("scope", scope)
 		q.Set("access_type", "offline")
 		q.Set("prompt", "consent") // without this Google may leave out the lasting token
 	}
@@ -153,6 +156,7 @@ func (p GooglePerson) ownsAddress() bool {
 type googleTokens struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
 	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 }

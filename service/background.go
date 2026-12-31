@@ -19,16 +19,20 @@ import (
 
 // wakeQueue is replaced when the queue starts. Until then emails wait in the
 // database, which is safe.
-var wakeQueue, wakeForwards = func() {}, func() {}
+var wakeQueue, wakeForwards, wakeScanner = func() {}, func() {}, func() {}
 
 // NewQueues prepares the queues for emails and form messages. The function it
 // returns works until ctx ends, then finishes what is in progress.
 func NewQueues() (run func(ctx context.Context)) {
+	provider.UseGmail(provider.GmailAPI{Token: googleAccess, Address: func() string { return googleURL("gmail.googleapis.com", "/upload/gmail/v1/users/me/messages/send") }})
 	emails, forwards := newQueue(), newForwardQueue()
 	return func(ctx context.Context) {
 		var wg sync.WaitGroup
 		wg.Go(func() { emails.Run(ctx) })
 		wg.Go(func() { forwards.Run(ctx) })
+		if scan := newScanner(); scan != nil {
+			wg.Go(func() { scan(ctx) })
+		}
 		wg.Wait()
 	}
 }
