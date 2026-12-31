@@ -1,7 +1,6 @@
 package message
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	htmltemplate "html/template"
@@ -53,12 +52,15 @@ func withDefaults(src string, params map[string]interface{}) map[string]interfac
 
 func renderText(src string, params map[string]interface{}) (string, error) {
 	src = normaliseTemplate(src)
-	t, err := texttemplate.New("text").Parse(src)
+	t, err := texttemplate.New("text").Funcs(safeFuncs()).Parse(src)
 	if err != nil {
 		return "", err
 	}
-	var b bytes.Buffer
-	if err := t.Execute(&b, withDefaults(src, params)); err != nil {
+	for _, named := range t.Templates() {
+		countSteps(named.Tree)
+	}
+	b := newLimited()
+	if err := t.Execute(b, withDefaults(src, params)); err != nil {
 		return "", err
 	}
 	return b.String(), nil
@@ -74,12 +76,15 @@ func renderHTML(src string, params map[string]interface{}) (string, error) {
 		comments = append(comments, m)
 		return fmt.Sprintf("%s%dX", prefix, len(comments)-1)
 	})
-	t, err := htmltemplate.New("html").Parse(src)
+	t, err := htmltemplate.New("html").Funcs(safeFuncs()).Parse(src)
 	if err != nil {
 		return "", err
 	}
-	var b bytes.Buffer
-	if err := t.Execute(&b, withDefaults(src, params)); err != nil {
+	for _, named := range t.Templates() {
+		countSteps(named.Tree)
+	}
+	b := newLimited()
+	if err := t.Execute(b, withDefaults(src, params)); err != nil {
 		return "", err
 	}
 	out := b.String()

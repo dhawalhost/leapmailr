@@ -197,13 +197,22 @@ jobs:
 
             OWNER="${GHCR_OWNER:-$CIRCLE_PROJECT_USERNAME}"
             IMAGE="ghcr.io/${OWNER}/leapmailr"
-            docker buildx build \
-              --platform linux/amd64,linux/arm64 \
-              --build-arg GO_VERSION=1.26 \
-              -t "$IMAGE:$RELEASE_TAG" \
-              -t "$IMAGE:sha-$SHORT_SHA" \
-              --push \
-              .
+            # For a while after an upload, GitHub's registry can refuse the image
+            # because it doesn't know a new layer yet. The builder keeps its work,
+            # so another try only pushes.
+            for try in 1 2 3 4 5 6; do
+              docker buildx build \
+                --platform linux/amd64,linux/arm64 \
+                --build-arg GO_VERSION=1.26 \
+                -t "$IMAGE:$RELEASE_TAG" \
+                -t "$IMAGE:sha-$SHORT_SHA" \
+                --push \
+                . 2>&1 | tee /tmp/build.log && exit 0
+              grep -q "blob unknown to registry" /tmp/build.log || exit 1
+              echo "The registry doesn't know a layer yet. Pushing again in 30 seconds."
+              sleep 30
+            done
+            exit 1
 
 workflows:
   version: 2
